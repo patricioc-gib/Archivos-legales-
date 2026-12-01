@@ -1,0 +1,286 @@
+"""Consulta Unificada de Causas (acceso público, sin ClaveÚnica)."""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime
+
+from playwright.sync_api import TimeoutError as PWTimeout
+
+from .config import COMPETENCIAS, ConsultaJuridica, ConsultaNombre, ConsultaRol, sin_tildes
+from .navegador import BloqueoServidor, Navegador
+from .parser import buscar_tabla, clasificar_tablas_detalle, extraer_cabecera, extraer_tablas
+
+log = logging.getLogger("pjud")
+
+
+class ElementoNoEncontrado(RuntimeError):
+    pass
+
+
+# ------------------------------------------------------------------ utilidades
+def elegir_opcion(nav: Navegador, selector: str, texto: str, espera_ms: int = 15_000) -> str:
+    """Elige en un <select> la opción cuyo texto contiene `texto` (sin tildes ni mayúsculas).
+
+    Espera a que la opción aparezca, porque las listas de corte y tribunal se
+    cargan por AJAX después de elegir la competencia.
+    """
+    pagina = nav.pagina
+    objetivo = sin_tildes(texto)
+    limite = datetime.now().timestamp() + espera_ms / 1000
+    opciones: list[dict] = []
+    while datetime.now().timestamp() < limite:
+        try:
+            opciones = pagina.eval_on_selector(
+                selector, "s => Array.from(s.options).map(o => ({v: o.value, t: o.textContent.trim()}))")
+        except Exception:  # noqa: BLE001 - el select aún no existe
+            opciones = []
+        exactas = [o for o in opciones if sin_tildes(o["t"]) == objetivo]
+        parciales = [o for o in opciones if objetivo in sin_tildes(o["t"])]
+        elegida = (exactas or parciales or [None])[0]
+        if elegida and elegida["v"] not in ("", "0", "-1"):
+            pagina.select_option(selector, value=elegida["v"])
+            log.debug("%s := %s", selector, elegida["t"])
+            return elegida["t"]
+        pagina.wait_for_timeout(500)
+    disponibles = ", ".join(o["t"] for o in opciones[:40]) or "(lista vacía o selector inexistente)"
+    nav.diagnosticar("opcion_no_encontrada")
+    raise ElementoNoEncontrado(f"No hay opción que contenga {texto!r} en {selector}. Disponibles: {disponibles}")
+
+
+def _rellenar(nav: Navegador, selector: str, valor) -> None:
+    if valor in (None, ""):
+        return
+    try:
+        nav.pagina.fill(selector, str(valor), timeout=10_000)
+    except PWTimeout as e:
+        nav.diagnosticar("campo_no_encontrado")
+        raise ElementoNoEncontrado(f"No se encontró el campo {selector}. Ejecute 'python -m pjud calibrar'.") from e
+
+
+def _clic(nav: Navegador, selector: str) -> None:
+    try:
+        nav.pagina.locator(selector).first.click(timeout=10_000)
+    except PWTimeout as e:
+        nav.diagnosticar("clic_fallido")
+        raise ElementoNoEncontrado(f"No se encontró {selector}. Ejecute 'python -m pjud calibrar'.") from e
+
+
+# ------------------------------------------------------------------ navegación
+def abrir_consulta_unificada(nav: Navegador, sel: dict) -> None:
+    pagina = nav.pagina
+    pagina.goto(sel["urls"]["inicio"], wait_until="domcontentloaded")
+    nav.verificar_bloqueo()
+    cu = sel["consulta_unificada"]
+    pestana = pagina.locator(cu["pestana_rit"]).first
+    if pestana.count() and pestana.is_visible():
+        return  # ya estamos en la consulta
+    _clic(nav, sel["acceso_invitado"]["boton_consulta_causas"])
+    pagina.wait_for_load_state("domcontentloaded")
+    nav.verificar_bloqueo()
+    try:
+        pagina.locator(cu["pestana_rit"]).first.wait_for(timeout=15_000)
+    except PWTimeout:
+        enlace = pagina.locator(sel["acceso_invitado"]["enlace_consulta_unificada"])
+        if enlace.count():
+            enlace.first.click()
+            pagina.locator(cu["pestana_rit"]).first.wait_for(timeout=20_000)
+        else:
+            nav.diagnosticar("consulta_unificada_no_abre")
+            raise ElementoNoEncontrado("No se pudo abrir la Consulta Unificada. Revise diagnostico/.")
+
+
+_JS_MARCAR_VIEJOS = """([selTabla, vacio]) => {
+    document.querySelectorAll(selTabla).forEach(t => t.querySelectorAll('tbody tr')
+        .forEach(tr => tr.setAttribute('data-pjud-viejo', '1')));
+    document.querySelectorAll('body *').forEach(e => {
+        if (e.children.length === 0 && (e.textContent || '').includes(vacio)) e.setAttribute('data-pjud-viejo', '1');
+    });
+}"""
+
+_JS_HAY_RESPUESTA_NUEVA = """([selTabla, vacio]) => {
+    for (const t of document.querySelectorAll(selTabla))
+        if (t.querySelector('tbody tr:not([data-pjud-viejo])')) return true;
+    for (const e of document.querySelectorAll('body *'))
+        if (e.children.length === 0 && !e.hasAttribute('data-pjud-viejo') && (e.textContent || '').includes(vacio)
+            && (e.offsetWidth || e.offsetHeight)) return true;
+    return false;
+}"""
+
+
+def _marcar_resultados_previos(nav: Navegador, cu: dict) -> None:
+    """Marca filas y avisos ya presentes para no confundirlos con la respuesta de la nueva búsqueda."""
+    nav.pagina.evaluate(_JS_MARCAR_VIEJOS, [cu["tabla_resultados"], cu["sin_resultados_texto"]])
+
+
+def _esperar_resultados(nav: Navegador, cu: dict) -> list[dict]:
+    """Espera la tabla de resultados (o el aviso de búsqueda vacía) de la búsqueda recién enviada."""
+    pagina = nav.pagina
+    arg = [cu["tabla_resultados"], cu["sin_resultados_texto"]]
+    for intento in range(3):
+        try:
+            pagina.wait_for_function(_JS_HAY_RESPUESTA_NUEVA, arg=arg, timeout=30_000)
+            break
+        except PWTimeout:
+            nav.verificar_bloqueo()
+            if nav.detectar_captcha_visible():
+                nav.intervencion_humana("El portal pide verificar que no es un robot (reCAPTCHA).")
+                continue
+            if intento == 0:
+                # El portal pudo haber reutilizado el mismo elemento (p. ej., mismo aviso de
+                # "sin resultados"); se acepta el estado actual, con advertencia.
+                log.warning("No se detectó un cambio en la tabla de resultados; se usa lo que muestra la página.")
+                nav.diagnosticar("respuesta_sin_cambios")
+                break
+    nav.verificar_bloqueo()
+    tabla = pagina.locator(cu["tabla_resultados"]).first
+    if not tabla.count() or not tabla.locator("tbody tr").count():
+        return []
+    tablas = extraer_tablas(tabla.evaluate("t => t.outerHTML"))
+    filas = tablas[0].como_dicts() if tablas else []
+    if len(filas) == 1 and cu["sin_resultados_texto"] in " ".join(filas[0].values()):
+        return []  # DataTables muestra "sin resultados" como una fila de la tabla
+    return filas
+
+
+def _abrir_detalles(nav: Navegador, cu: dict, n_filas: int, filtro_rol: str | None = None) -> list[dict | None]:
+    """Abre la ficha de cada fila de resultados y extrae cabecera e historial."""
+    pagina = nav.pagina
+    detalles: list[dict | None] = []
+    filas = pagina.locator(cu["tabla_resultados"]).first.locator("tbody tr")
+    for i in range(min(n_filas, filas.count())):
+        fila = filas.nth(i)
+        if filtro_rol and filtro_rol not in fila.inner_text():
+            detalles.append(None)
+            continue
+        enlace = fila.locator(cu["enlace_detalle_en_fila"])
+        if not enlace.count():
+            detalles.append(None)
+            continue
+        nav.esperar_turno()
+        enlace.first.click()
+        try:
+            modal = pagina.locator(cu["modal_detalle"]).first
+            modal.wait_for(state="visible", timeout=30_000)
+            pagina.wait_for_timeout(1_500)  # las pestañas internas se completan por AJAX
+            nav.verificar_bloqueo()
+            html = modal.evaluate("m => m.outerHTML")
+            texto = modal.inner_text()
+            detalles.append({
+                "cabecera": extraer_cabecera(texto),
+                "tablas": clasificar_tablas_detalle(extraer_tablas(html)),
+            })
+        except PWTimeout:
+            nav.diagnosticar(f"detalle_fila_{i + 1}")
+            detalles.append({"error": "La ficha no abrió dentro del plazo"})
+        finally:
+            cerrar = pagina.locator(cu["cerrar_modal"])
+            if cerrar.count():
+                cerrar.first.click()
+            else:
+                pagina.keyboard.press("Escape")
+            pagina.wait_for_timeout(500)
+    return detalles
+
+
+def _resultado(tipo: str, etiqueta: str, clave: str, filas: list[dict], detalles: list | None) -> dict:
+    if detalles:
+        for fila, det in zip(filas, detalles):
+            if det:
+                fila["detalle"] = det
+    return {
+        "tipo_busqueda": tipo,
+        "consulta": etiqueta,
+        "clave": clave,
+        "fecha_consulta": datetime.now().isoformat(timespec="seconds"),
+        "n_resultados": len(filas),
+        "resultados": filas,
+    }
+
+
+# ------------------------------------------------------------------ búsquedas
+def consultar_por_rol(nav: Navegador, sel: dict, c: ConsultaRol, abrir_detalle: bool = True) -> dict:
+    cu = sel["consulta_unificada"]
+    s = cu["rit"]
+    _clic(nav, cu["pestana_rit"])
+    elegir_opcion(nav, s["competencia"], COMPETENCIAS[c.competencia])
+    if c.corte:
+        elegir_opcion(nav, s["corte"], c.corte)
+    if c.tribunal:
+        elegir_opcion(nav, s["tribunal"], c.tribunal)
+    if c.tipo:
+        elegir_opcion(nav, s["tipo"], c.tipo)
+    _rellenar(nav, s["rol"], c.rol)
+    _rellenar(nav, s["anio"], c.anio)
+    nav.esperar_turno()
+    _marcar_resultados_previos(nav, cu)
+    _clic(nav, s["buscar"])
+    filas = _esperar_resultados(nav, cu)
+    detalles = _abrir_detalles(nav, cu, len(filas), filtro_rol=str(c.rol)) if (abrir_detalle and filas) else None
+    return _resultado("rol", c.etiqueta, c.clave, filas, detalles)
+
+
+def consultar_persona_juridica(nav: Navegador, sel: dict, c: ConsultaJuridica, abrir_detalle: bool = False) -> dict:
+    cu = sel["consulta_unificada"]
+    s = cu["juridica"]
+    _clic(nav, cu["pestana_juridica"])
+    elegir_opcion(nav, s["competencia"], COMPETENCIAS[c.competencia])
+    _rellenar(nav, s["rut"], c.rut)
+    _rellenar(nav, s["razon_social"], c.razon_social)
+    _rellenar(nav, s["anio"], c.anio)
+    nav.esperar_turno()
+    _marcar_resultados_previos(nav, cu)
+    _clic(nav, s["buscar"])
+    filas = _esperar_resultados(nav, cu)
+    detalles = _abrir_detalles(nav, cu, len(filas)) if (abrir_detalle and filas) else None
+    clave = f"juridica|{c.competencia}|{c.rut or sin_tildes(c.razon_social or '')}"
+    return _resultado("persona_juridica", c.etiqueta, clave, filas, detalles)
+
+
+def consultar_por_nombre(nav: Navegador, sel: dict, c: ConsultaNombre, abrir_detalle: bool = False) -> dict:
+    cu = sel["consulta_unificada"]
+    s = cu["nombre"]
+    _clic(nav, cu["pestana_nombre"])
+    elegir_opcion(nav, s["competencia"], COMPETENCIAS[c.competencia])
+    _rellenar(nav, s["nombres"], c.nombres)
+    _rellenar(nav, s["apellido_paterno"], c.apellido_paterno)
+    _rellenar(nav, s["apellido_materno"], c.apellido_materno)
+    _rellenar(nav, s["anio"], c.anio)
+    nav.esperar_turno()
+    _marcar_resultados_previos(nav, cu)
+    _clic(nav, s["buscar"])
+    filas = _esperar_resultados(nav, cu)
+    detalles = _abrir_detalles(nav, cu, len(filas)) if (abrir_detalle and filas) else None
+    clave = "nombre|" + "|".join(sin_tildes(x) for x in (c.competencia, c.nombres, c.apellido_paterno, c.apellido_materno))
+    return _resultado("nombre", c.etiqueta, clave, filas, detalles)
+
+
+def ejecutar_lote(nav: Navegador, sel: dict, cfg) -> list[dict]:
+    """Ejecuta todas las consultas de la configuración; un error en una no detiene las demás,
+    salvo un bloqueo del servidor, que detiene todo el lote."""
+    salida: list[dict] = []
+    abrir_consulta_unificada(nav, sel)
+    trabajos = (
+        [(consultar_por_rol, c, cfg.opciones.abrir_detalle) for c in cfg.por_rol]
+        + [(consultar_persona_juridica, c, False) for c in cfg.por_persona_juridica]
+        + [(consultar_por_nombre, c, False) for c in cfg.por_nombre]
+    )
+    for i, (funcion, consulta, detalle) in enumerate(trabajos, 1):
+        log.info("[%d/%d] %s", i, len(trabajos), consulta.etiqueta)
+        try:
+            r = funcion(nav, sel, consulta, detalle)
+            log.info("    %d resultado(s)", r["n_resultados"])
+        except BloqueoServidor:
+            raise
+        except Exception as e:  # noqa: BLE001 - se registra y se sigue con la siguiente
+            log.error("    Error: %s", e)
+            r = {"tipo_busqueda": funcion.__name__, "consulta": consulta.etiqueta,
+                 "clave": getattr(consulta, "clave", consulta.etiqueta),
+                 "fecha_consulta": datetime.now().isoformat(timespec="seconds"),
+                 "error": str(e), "n_resultados": 0, "resultados": []}
+            try:
+                abrir_consulta_unificada(nav, sel)  # vuelve a un estado conocido
+            except Exception:  # noqa: BLE001
+                pass
+        salida.append(r)
+    return salida

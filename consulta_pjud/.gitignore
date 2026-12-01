@@ -1,0 +1,10 @@
+# Sesión autenticada (cookies de la OJV): NUNCA versionar
+sesion/
+# Resultados, historial y diagnósticos (pueden contener datos personales de las partes)
+salidas/
+diagnostico/
+*.sqlite3
+.env
+__pycache__/
+.pytest_cache/
+config/causas.yaml

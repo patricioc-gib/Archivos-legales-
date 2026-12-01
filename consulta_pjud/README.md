@@ -1,0 +1,203 @@
+# Consulta automatizada de causas — Oficina Judicial Virtual (PJUD)
+
+Script en Python con Playwright que consulta de forma periódica las causas del
+estudio en la Oficina Judicial Virtual (OJV) del Poder Judicial. Guarda los
+resultados en JSON y CSV y genera un reporte con las **novedades** desde la
+ejecución anterior (causas nuevas y movimientos nuevos del historial).
+
+| Modalidad | Fuente | Autenticación | Comando |
+|---|---|---|---|
+| Causas públicas | Consulta Unificada de Causas | No requiere | `python -m pjud publica` |
+| Causas propias o reservadas | "Mis Causas" de la OJV | ClaveÚnica del abogado | `python -m pjud login` y luego `python -m pjud privada` |
+
+---
+
+## 1. Instalación (en su propio equipo)
+
+```bash
+cd consulta_pjud
+python -m venv .venv
+# Windows: .venv\Scripts\activate     macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+playwright install chromium
+cp config/causas.ejemplo.yaml config/causas.yaml   # Windows: copy ...
+```
+
+Requisitos: Python 3.10 o superior.
+
+> **Importante.** Ejecute el script desde la conexión habitual del estudio. El
+> cortafuegos del Poder Judicial rechaza las solicitudes que vienen de
+> servidores en la nube. El script **no** intenta eludir ese rechazo: cuando
+> lo detecta, se detiene y lo informa.
+
+## 2. Configuración de las causas
+
+Edite `config/causas.yaml`. Admite tres tipos de búsqueda:
+
+- **`por_rol`**: competencia, corte, tribunal, tipo o libro, rol y año. Es la
+  búsqueda más precisa, y la única en que se abre la ficha y se extrae el
+  historial completo de trámites.
+- **`por_persona_juridica`**: RUT y/o razón social. El RUT se valida con el
+  dígito verificador antes de consultar. Sirve para vigilar si aparecen
+  demandas nuevas contra un cliente.
+- **`por_nombre`**: persona natural (nombres y apellidos).
+
+Los textos de corte, tribunal y tipo se comparan sin distinguir mayúsculas ni
+tildes, y basta con que coincida una parte. Por ejemplo, `"Santiago"` encuentra
+"C.A. de Santiago". Si existe una coincidencia exacta, tiene preferencia. Si
+el texto no aparece en la lista, el error muestra las opciones disponibles.
+
+La pausa entre consultas (`pausa_entre_consultas_seg`) es de 10 s por defecto
+y no puede bajar de 5 s.
+
+## 3. Uso
+
+### Causas públicas
+
+```bash
+python -m pjud publica            # navegador visible (recomendado)
+python -m pjud publica --oculto   # sin ventana; no podrá atender un CAPTCHA
+```
+
+### Causas privadas o reservadas (ClaveÚnica)
+
+```bash
+python -m pjud login              # se abre el navegador; usted ingresa con su ClaveÚnica
+python -m pjud login --asistido   # el script pide RUN y clave en la terminal y los escribe en el formulario;
+                                  # usted revisa y pulsa "Autenticar"
+python -m pjud privada --competencias civil,laboral --detalle
+python -m pjud logout             # borra la sesión guardada en este equipo
+```
+
+Cómo funciona el ingreso:
+
+1. El script abre la portada de la OJV y pulsa "Clave Única".
+2. **Usted** se autentica en la página oficial de ClaveÚnica. La clave nunca
+   se guarda en disco. En el modo asistido se escribe en el formulario y se
+   descarta de la memoria.
+3. Al volver a la OJV, las cookies de la sesión se guardan en
+   `sesion/estado_ojv.json` con permisos 600, y se reutilizan mientras el
+   Poder Judicial mantenga vigente la sesión. Cuando expira, `privada` vuelve a
+   pedir el ingreso. En modo `--oculto`, en cambio, termina con el código 2.
+
+### Resultados
+
+En `salidas/` se generan estos archivos:
+
+- `reporte_AAAAMMDD_HHMMSS.md`: novedades y resumen por consulta.
+- `publica_*.json` / `privada_*.json`: todo lo extraído, incluidas la cabecera
+  de la ficha (estado administrativo, etapa, ubicación), el historial, los
+  litigantes y las notificaciones.
+- `*_causas_*.csv` y `*_movimientos_*.csv`: separados por `;` y con
+  codificación UTF-8 con BOM, para abrirlos directamente en Excel.
+- `historial.sqlite3`: la memoria que permite detectar novedades. La primera
+  ejecución de cada consulta solo registra la línea base.
+
+Códigos de salida: `0` sin novedades · `3` hay novedades · `1` error de
+configuración · `2` sesión expirada · `4` bloqueo del servidor.
+
+## 4. Ejecución programada
+
+**Windows (Programador de tareas):** cree una tarea diaria con la siguiente acción:
+
+```
+Programa:  C:\ruta\consulta_pjud\.venv\Scripts\python.exe
+Argumentos: -m pjud publica
+Iniciar en: C:\ruta\consulta_pjud
+```
+
+**macOS / Linux (cron)**, de lunes a viernes a las 07:40:
+
+```
+40 7 * * 1-5 cd /ruta/consulta_pjud && .venv/bin/python -m pjud publica >> salidas/cron.log 2>&1
+```
+
+Para la modalidad privada sin supervisión, use `privada --oculto`. Si la
+sesión expiró, el script termina con el código 2 y basta con volver a ejecutar
+`login`.
+
+## 5. Calibración de selectores (cuando el portal cambia)
+
+El Poder Judicial modifica la OJV sin previo aviso. Todos los selectores están
+en `config/selectores.yaml`, de modo que se corrigen sin tocar el código:
+
+```bash
+python -m pjud calibrar            # Consulta Unificada
+python -m pjud calibrar --privada  # Mis Causas, con la sesión iniciada
+```
+
+El comando genera `diagnostico/controles_formulario.txt` con el id, el name,
+el texto y las opciones de cada control visible. Copie el selector correcto en
+el YAML. Además, cuando una consulta falla, el script guarda en `diagnostico/`
+una captura de pantalla y el HTML de la página.
+
+> **Estado de verificación.** Los selectores marcados `VERIFICAR` en el YAML
+> provienen de la estructura conocida del portal, pero no pudieron
+> comprobarse en vivo al escribir el script, porque el cortafuegos del PJUD
+> rechaza los servidores en la nube. Antes del primer uso real, ejecute
+> `calibrar` una vez. La lógica del script (listas dependientes cargadas por
+> AJAX, espera de resultados, apertura de fichas, extracción del historial,
+> detección de novedades) sí está probada contra una página local que imita
+> el portal (`tests/`).
+
+## 6. Marco normativo y límites de uso
+
+El script se diseñó para operar dentro del marco que sigue. Conviene que todo
+el equipo lo conozca.
+
+1. **Publicidad de las actuaciones judiciales.** Los actos de los tribunales
+   son públicos, salvo las excepciones legales (art. 9 del Código Orgánico de
+   Tribunales). La Ley N° 20.886 de Tramitación Digital hace consultable la
+   carpeta electrónica. Ese es el fundamento de la modalidad pública.
+2. **Causas reservadas.** Las causas de familia (art. 15 de la Ley N° 19.968),
+   las actuaciones secretas de la investigación penal (art. 182 del Código
+   Procesal Penal) y las demás que la ley declara reservadas solo son
+   accesibles para los intervinientes autenticados. Por eso la modalidad
+   privada usa exclusivamente la ClaveÚnica del abogado patrocinante o
+   apoderado y únicamente lee "Mis Causas", es decir, las causas a las que esa
+   persona ya tiene acceso legítimo.
+3. **ClaveÚnica es personal e intransferible.** Cada abogado debe ejecutar
+   `login` con su propia credencial y en su propio equipo. No se debe
+   centralizar la ClaveÚnica de otras personas ni compartir el archivo
+   `sesion/estado_ojv.json`, que equivale a una sesión abierta.
+4. **Ley N° 21.459 sobre delitos informáticos.** El art. 2 sanciona el acceso a
+   un sistema informático sin autorización o excediéndola, superando barreras
+   técnicas o medidas tecnológicas de seguridad. Por eso el script **no
+   resuelve ni elude CAPTCHA**, no oculta su condición de navegador
+   automatizado y no reintenta tras un rechazo del cortafuegos. Ante cualquier
+   desafío, detiene la ejecución y pide la intervención de una persona.
+5. **Datos personales de terceros.** Los resultados contienen RUT, nombres y
+   datos procesales de litigantes. Rigen la Ley N° 19.628 y la Ley N° 21.719,
+   que la reforma y entra en vigencia el 1 de diciembre de 2026. Use la
+   información solo para el seguimiento de las causas encomendadas, mantenga
+   `salidas/` en un almacenamiento con acceso restringido y elimine lo que ya
+   no sea necesario. Por la misma razón, `salidas/`, `diagnostico/` y
+   `sesion/` están excluidas de git.
+6. **Carga del servicio público.** El script consulta una causa a la vez y
+   respeta una pausa mínima entre consultas. No lo use para descargas masivas
+   ni para perfilar personas.
+
+El reporte es una herramienta de alerta y no sustituye la revisión de la causa.
+Los plazos deben computarse siempre sobre la resolución y la notificación
+efectivas en la carpeta electrónica.
+
+## 7. Estructura
+
+```
+consulta_pjud/
+├── config/
+│   ├── causas.ejemplo.yaml   # plantilla de causas a vigilar
+│   └── selectores.yaml       # selectores del portal (ajustables)
+├── pjud/
+│   ├── cli.py                # comandos
+│   ├── navegador.py          # navegador, sesión, pausas, detección de bloqueo/CAPTCHA, diagnóstico
+│   ├── publica.py            # Consulta Unificada (RIT/ROL, persona jurídica, nombre)
+│   ├── privada.py            # ClaveÚnica y Mis Causas
+│   ├── parser.py             # extracción de tablas y cabeceras (sin dependencias)
+│   ├── historial.py          # SQLite y detección de novedades
+│   ├── exportar.py           # JSON, CSV y reporte Markdown
+│   └── calibrar.py           # inventario de controles del formulario
+└── tests/                    # pruebas unitarias y flujo completo contra una página simulada
+```
+
+Pruebas: `pip install -r requirements-dev.txt && pytest -q`.

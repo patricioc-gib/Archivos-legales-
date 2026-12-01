@@ -1,0 +1,51 @@
+# Copie este archivo como config/causas.yaml (que está excluido de git) y edítelo.
+#
+# competencia: suprema | apelaciones | civil | laboral | penal | cobranza | familia
+# Los textos de corte, tribunal y tipo deben coincidir con lo que muestran las
+# listas desplegables de la Consulta Unificada (se comparan sin distinguir
+# mayúsculas ni tildes, y basta con una parte del texto).
+
+opciones:
+  pausa_entre_consultas_seg: 10    # cortesía con el servidor del Poder Judicial; no bajar de 5
+  abrir_detalle: true              # abre la ficha de cada causa y extrae su historial
+  carpeta_salida: salidas
+
+# 1) Búsqueda por RIT / ROL
+por_rol:
+  - alias: "Cobro de pesos ACME"          # nombre interno del estudio (opcional)
+    competencia: civil
+    corte: "C.A. de Santiago"
+    tribunal: "1º Juzgado Civil de Santiago"
+    tipo: "C"                              # libro: C, V, E, A, etc.
+    rol: 1234
+    anio: 2025
+
+  - alias: "Despido trabajador X"
+    competencia: laboral
+    corte: "C.A. de Santiago"
+    tribunal: "1º Juzgado de Letras del Trabajo de Santiago"
+    tipo: "O"                              # O = ordinario; T = tutela; M = monitorio
+    rol: 5678
+    anio: 2025
+
+  - alias: "Recurso de protección"
+    competencia: apelaciones
+    corte: "C.A. de Santiago"
+    tipo: "Protección"
+    rol: 9999
+    anio: 2025
+
+# 2) Búsqueda por persona jurídica (RUT y/o razón social)
+por_persona_juridica:
+  - competencia: civil
+    rut: "76.123.456-0"
+    razon_social: "Constructora Ejemplo SpA"
+    anio: 2025
+
+# 3) Búsqueda por nombre de persona natural
+por_nombre:
+  - competencia: laboral
+    nombres: "Juan"
+    apellido_paterno: "Pérez"
+    apellido_materno: "González"
+    anio: 2025

@@ -1,0 +1,81 @@
+# Selectores CSS de la Oficina Judicial Virtual.
+#
+# El Poder Judicial cambia su portal sin previo aviso. Si una consulta falla
+# porque "no se encontró el elemento", ejecute:
+#
+#     python -m pjud calibrar
+#
+# Se abrirá el navegador en la Consulta Unificada y se generará el archivo
+# diagnostico/controles_formulario.txt con el id, el name, la etiqueta y las
+# opciones de cada control. Corrija aquí el selector que corresponda; no es
+# necesario modificar el código.
+#
+# Los valores marcados "VERIFICAR" no pudieron comprobarse contra el portal en
+# vivo al escribir el script y deben confirmarse con la calibración.
+
+urls:
+  inicio: "https://oficinajudicialvirtual.pjud.cl/home/index.php"
+  portal: "https://oficinajudicialvirtual.pjud.cl/indexN.php"
+
+acceso_invitado:
+  # Botón "Consulta causas" de la portada (no requiere ClaveÚnica)
+  boton_consulta_causas: "button:has-text('Consulta causas')"
+  # Si el portal muestra un menú en vez de abrir directamente la consulta
+  enlace_consulta_unificada: "a:has-text('Consulta Unificada'), a:has-text('Consulta causas')"
+
+consulta_unificada:
+  pestana_rit: "a:has-text('Búsqueda por RIT')"
+  pestana_nombre: "a:has-text('Búsqueda por Nombre')"
+  pestana_juridica: "a:has-text('Persona Jurídica')"            # VERIFICAR
+
+  rit:
+    competencia: "#competencia"                                 # VERIFICAR
+    corte: "#conCorte"                                          # VERIFICAR
+    tribunal: "#conTribunal"                                    # VERIFICAR
+    tipo: "#conTipoCausa"                                       # VERIFICAR
+    rol: "#conRolCausa"                                         # VERIFICAR
+    anio: "#conEraCausa"                                        # VERIFICAR
+    buscar: "#btnConConsulta"                                   # VERIFICAR
+
+  nombre:
+    competencia: "#nomCompetencia"                              # VERIFICAR
+    nombres: "#nomNombre"                                       # VERIFICAR
+    apellido_paterno: "#nomApePaterno"                          # VERIFICAR
+    apellido_materno: "#nomApeMaterno"                          # VERIFICAR
+    anio: "#nomEra"                                             # VERIFICAR
+    buscar: "#btnConConsultaNom"                                # VERIFICAR
+
+  juridica:
+    competencia: "#jurCompetencia"                              # VERIFICAR
+    rut: "#jurRut"                                              # VERIFICAR
+    razon_social: "#jurNombre"                                  # VERIFICAR
+    anio: "#jurEra"                                             # VERIFICAR
+    buscar: "#btnConConsultaJur"                                # VERIFICAR
+
+  # Tabla de resultados y ficha de la causa
+  tabla_resultados: "#verDetalle table, table.table"            # VERIFICAR
+  sin_resultados_texto: "No se encontraron"                     # fragmento del aviso de búsqueda vacía
+  enlace_detalle_en_fila: "a[href='#modalDetalle'], a[onclick*='detalle'], a:has(i.fa-search)"
+  modal_detalle: ".modal.show, .modal.in, div[role='dialog']:visible"
+  cerrar_modal: ".modal.show button.close, .modal.in button.close"
+
+privada:
+  # Botón de ingreso con ClaveÚnica en la portada
+  boton_claveunica: "button:has-text('Clave Única'), a:has-text('Clave Única'), button:has-text('ClaveÚnica')"
+  # Dominio al que redirige el ingreso (el script solo lo usa para saber dónde está)
+  dominio_claveunica: "claveunica.gob.cl"
+  # Elemento que solo existe con la sesión iniciada
+  marcador_sesion: "text=Mis Causas"
+  menu_mis_causas: "a:has-text('Mis Causas')"
+  # Pestañas de Mis Causas: competencia -> selector
+  pestanas_mis_causas:
+    suprema: "a:has-text('Corte Suprema')"
+    apelaciones: "a:has-text('Corte Apelaciones')"
+    civil: "a:has-text('Civil')"
+    laboral: "a:has-text('Laboral')"
+    penal: "a:has-text('Penal')"
+    cobranza: "a:has-text('Cobranza')"
+    familia: "a:has-text('Familia')"
+  # Campo RUN de ClaveÚnica (solo para el modo asistido)
+  claveunica_run: "input[name='run'], #uname"
+  claveunica_clave: "input[type='password']"

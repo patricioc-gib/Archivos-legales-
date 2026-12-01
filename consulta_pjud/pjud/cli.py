@@ -1,0 +1,163 @@
+"""Interfaz de línea de comandos.
+
+    python -m pjud publica  [--config config/causas.yaml] [--oculto]
+    python -m pjud login    [--asistido]
+    python -m pjud privada  [--competencias civil,laboral] [--detalle]
+    python -m pjud calibrar [--privada]
+    python -m pjud logout
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from pathlib import Path
+
+from . import __version__
+from .config import COMPETENCIAS, RAIZ, ErrorConfiguracion, cargar_causas, cargar_selectores
+from .exportar import guardar_csv, guardar_json, reporte_markdown
+from .historial import Historial
+from .navegador import BloqueoServidor, Navegador, navegador
+
+log = logging.getLogger("pjud")
+
+
+def _salidas(resultados: list[dict], carpeta: Path, prefijo: str) -> int:
+    hist = Historial(carpeta / "historial.sqlite3")
+    try:
+        novedades = hist.procesar(resultados)
+    finally:
+        hist.cerrar()
+    rj = guardar_json(resultados, carpeta, prefijo)
+    rc, rm = guardar_csv(resultados, carpeta, prefijo)
+    rmd = reporte_markdown(resultados, novedades, carpeta)
+    print(f"\nNovedades: {len(novedades)}")
+    for r in (rmd, rj, rc, rm):
+        print(f"  {r}")
+    # Código de salida 3 si hay novedades: útil para encadenar avisos desde cron o el Programador de tareas
+    return 3 if novedades else 0
+
+
+def cmd_publica(a) -> int:
+    from .publica import ejecutar_lote
+
+    cfg = cargar_causas(a.config)
+    sel = cargar_selectores(a.selectores)
+    total = len(cfg.por_rol) + len(cfg.por_persona_juridica) + len(cfg.por_nombre)
+    if not total:
+        print("La configuración no tiene consultas.")
+        return 1
+    with navegador(visible=not a.oculto, pausa_seg=cfg.opciones.pausa_entre_consultas_seg,
+                   lento_ms=a.lento) as nav:
+        resultados = ejecutar_lote(nav, sel, cfg)
+    return _salidas(resultados, RAIZ / cfg.opciones.carpeta_salida, "publica")
+
+
+def cmd_login(a) -> int:
+    from .privada import iniciar_sesion
+
+    sel = cargar_selectores(a.selectores)
+    with navegador(visible=True, usar_sesion=True) as nav:
+        iniciar_sesion(nav, sel, asistido=a.asistido, espera_max_min=a.espera)
+    print("Sesión iniciada y guardada.")
+    return 0
+
+
+def cmd_privada(a) -> int:
+    from .privada import iniciar_sesion, mis_causas, sesion_activa
+
+    sel = cargar_selectores(a.selectores)
+    comps = [c.strip() for c in a.competencias.split(",")] if a.competencias else None
+    if comps and (malas := [c for c in comps if c not in COMPETENCIAS]):
+        print(f"Competencias no válidas: {malas}. Use: {', '.join(COMPETENCIAS)}")
+        return 1
+    with navegador(visible=not a.oculto, usar_sesion=True, pausa_seg=a.pausa, lento_ms=a.lento) as nav:
+        if not sesion_activa(nav, sel):
+            if a.oculto:
+                print("La sesión expiró. Ejecute 'python -m pjud login' (con navegador visible) y repita.")
+                return 2
+            iniciar_sesion(nav, sel)
+        resultados = mis_causas(nav, sel, comps, abrir_detalle=a.detalle)
+    return _salidas(resultados, RAIZ / "salidas", "privada")
+
+
+def cmd_calibrar(a) -> int:
+    from .calibrar import inventario
+    from .publica import abrir_consulta_unificada
+
+    sel = cargar_selectores(a.selectores)
+    with navegador(visible=True, usar_sesion=a.privada) as nav:
+        if a.privada:
+            nav.pagina.goto(sel["urls"]["portal"])
+        else:
+            try:
+                abrir_consulta_unificada(nav, sel)
+            except Exception as e:  # noqa: BLE001
+                print(f"Aviso: {e}\nNavegue a mano hasta la Consulta Unificada.")
+        input("Deje visible el formulario que quiere inventariar (p. ej., la pestaña 'Búsqueda por RIT' "
+              "con una competencia elegida) y presione Enter... ")
+        ruta = inventario(nav)
+    print(f"Inventario de controles: {ruta}")
+    return 0
+
+
+def cmd_logout(_a) -> int:
+    print("Sesión local eliminada." if Navegador.borrar_sesion() else "No había sesión guardada.")
+    return 0
+
+
+def construir_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="python -m pjud", description="Consulta automatizada de causas en la OJV.")
+    p.add_argument("--version", action="version", version=__version__)
+    p.add_argument("-v", "--verbose", action="store_true", help="registro detallado")
+    p.add_argument("--selectores", default=None, help="ruta alternativa a selectores.yaml")
+    sub = p.add_subparsers(dest="comando", required=True)
+
+    sp = sub.add_parser("publica", help="Consulta Unificada (sin ClaveÚnica)")
+    sp.add_argument("--config", default=str(RAIZ / "config" / "causas.yaml"))
+    sp.add_argument("--oculto", action="store_true", help="navegador sin ventana (no podrá resolver CAPTCHA)")
+    sp.add_argument("--lento", type=int, default=0, help="ms de retardo por acción (para observar)")
+    sp.set_defaults(func=cmd_publica)
+
+    sl = sub.add_parser("login", help="Ingreso con ClaveÚnica y guardado de la sesión")
+    sl.add_argument("--asistido", action="store_true", help="rellena RUN y clave pedidos en la terminal")
+    sl.add_argument("--espera", type=int, default=5, help="minutos máximos de espera del ingreso")
+    sl.set_defaults(func=cmd_login)
+
+    sv = sub.add_parser("privada", help="Mis Causas (requiere sesión)")
+    sv.add_argument("--competencias", help=f"lista separada por comas: {','.join(COMPETENCIAS)}")
+    sv.add_argument("--detalle", action="store_true", help="abre la ficha e historial de cada causa")
+    sv.add_argument("--pausa", type=float, default=10.0)
+    sv.add_argument("--oculto", action="store_true")
+    sv.add_argument("--lento", type=int, default=0)
+    sv.set_defaults(func=cmd_privada)
+
+    sc = sub.add_parser("calibrar", help="Inventario de controles para ajustar selectores.yaml")
+    sc.add_argument("--privada", action="store_true", help="calibrar con la sesión iniciada")
+    sc.set_defaults(func=cmd_calibrar)
+
+    so = sub.add_parser("logout", help="Elimina la sesión guardada en este equipo")
+    so.set_defaults(func=cmd_logout)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    a = construir_parser().parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO,
+                        format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
+    try:
+        return a.func(a)
+    except ErrorConfiguracion as e:
+        print(f"Error de configuración: {e}")
+        return 1
+    except BloqueoServidor as e:
+        print(f"Detenido: {e}")
+        return 4
+    except KeyboardInterrupt:
+        print("\nInterrumpido por el usuario.")
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())
