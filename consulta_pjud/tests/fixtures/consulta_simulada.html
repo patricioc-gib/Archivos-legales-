@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Simulación Consulta Unificada</title>
+<style>.modal{display:none}.modal.show{display:block}.oculto{display:none}</style></head>
+<body>
+<!-- Página de prueba que imita la estructura de la Consulta Unificada. NO es el portal real. -->
+<button id="cc" onclick="document.getElementById('consulta').classList.remove('oculto')">Consulta causas</button>
+<div id="consulta" class="oculto">
+  <ul class="nav-tabs"><li><a href="#rit">Búsqueda por RIT</a></li><li><a href="#jur">Persona Jurídica</a></li></ul>
+  <select id="competencia" onchange="cargarCortes()">
+    <option value="0">Seleccione</option><option value="1">Corte Suprema</option>
+    <option value="3">Civil</option><option value="4">Laboral</option></select>
+  <select id="conCorte" onchange="cargarTribunales()"><option value="0">Seleccione</option></select>
+  <select id="conTribunal"><option value="0">Seleccione</option></select>
+  <select id="conTipoCausa"><option value="0">Seleccione</option><option value="C">C</option><option value="V">V</option></select>
+  <input id="conRolCausa"><input id="conEraCausa">
+  <button id="btnConConsulta" onclick="buscar()">Buscar</button>
+
+  <select id="jurCompetencia"><option value="0">Seleccione</option><option value="3">Civil</option></select>
+  <input id="jurRut"><input id="jurNombre"><input id="jurEra">
+  <button id="btnConConsultaJur" onclick="buscarJur()">Buscar</button>
+</div>
+<div id="verDetalle"></div>
+<div id="modalDetalle" class="modal" role="dialog">
+  <button class="close" onclick="this.parentNode.classList.remove('show')">×</button>
+  <div id="contenidoModal"></div>
+</div>
+<script>
+function cargarCortes(){ setTimeout(()=>{ document.getElementById('conCorte').innerHTML =
+  '<option value="0">Seleccione</option><option value="90">C.A. de Santiago</option><option value="91">C.A. de San Miguel</option>'; }, 400); }
+function cargarTribunales(){ setTimeout(()=>{ document.getElementById('conTribunal').innerHTML =
+  '<option value="0">Seleccione</option><option value="259">1º Juzgado Civil de Santiago</option><option value="260">2º Juzgado Civil de Santiago</option>'; }, 400); }
+function tabla(filas){ return '<table class="table"><thead><tr><th>Ver</th><th>Rol</th><th>Fecha</th><th>Caratulado</th><th>Tribunal</th></tr></thead><tbody>' +
+  filas.map(f => '<tr><td><a href="#modalDetalle" onclick="detalle(\''+f[0]+'\')"><i class="fa-search">ver</i></a></td><td>'+f.join('</td><td>')+'</td></tr>').join('') + '</tbody></table>'; }
+function buscar(){
+  const rol = document.getElementById('conRolCausa').value, tri = document.getElementById('conTribunal').value;
+  setTimeout(()=>{ document.getElementById('verDetalle').innerHTML = (rol==='1234' && tri==='259')
+    ? tabla([['C-1234-2025','10/03/2025','ACME S.A./PÉREZ','1º Juzgado Civil de Santiago']])
+    : '<p>No se encontraron resultados</p>'; }, 600); }
+function buscarJur(){ setTimeout(()=>{ document.getElementById('verDetalle').innerHTML =
+  tabla([['C-1234-2025','10/03/2025','ACME S.A./PÉREZ','1º Juzgado Civil de Santiago'],['C-77-2025','02/05/2025','BANCO/ACME S.A.','2º Juzgado Civil de Santiago']]); }, 600); }
+function detalle(rol){
+  document.getElementById('contenidoModal').innerHTML =
+   '<table><tr><td>ROL: '+rol+'</td><td>Estado Adm.: Sin archivar</td></tr><tr><td>Etapa: Notificación demanda</td><td>Ubicación: Digital</td></tr></table>' +
+   '<table><thead><tr><th>Folio</th><th>Doc.</th><th>Etapa</th><th>Trámite</th><th>Desc. Trámite</th><th>Fec. Trámite</th><th>Foja</th></tr></thead><tbody>' +
+   '<tr><td>2</td><td><a href="docs/2.pdf">pdf</a></td><td>Notificación</td><td>Resolución</td><td>Ordena notificar</td><td>15/03/2025</td><td>2</td></tr>' +
+   '<tr><td>1</td><td><a href="docs/1.pdf">pdf</a></td><td>Ingreso</td><td>Escrito</td><td>Demanda</td><td>10/03/2025</td><td>1</td></tr></tbody></table>' +
+   '<table><thead><tr><th>Participante</th><th>Rut</th><th>Persona</th><th>Nombre o Razón Social</th></tr></thead><tbody>' +
+   '<tr><td>DTE.</td><td>76123456-0</td><td>Jurídica</td><td>ACME S.A.</td></tr></tbody></table>';
+  setTimeout(()=>document.getElementById('modalDetalle').classList.add('show'), 300);
+}
+</script>
+</body></html>
