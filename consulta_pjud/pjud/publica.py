@@ -366,5 +366,9 @@ def ejecutar_lote(nav: Navegador, sel: dict, cfg) -> list[dict]:
                 abrir_consulta_unificada(nav, sel)  # vuelve a un estado conocido
             except Exception:  # noqa: BLE001
                 pass
+        # Identificadores de la app "Causas PJUD", para devolverle los resultados
+        r["competencia"] = consulta.competencia
+        r["app_id"] = getattr(consulta, "app_id", None)
+        r["cliente_id"] = getattr(consulta, "cliente_id", None)
         salida.append(r)
     return salida

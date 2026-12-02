@@ -1,5 +1,6 @@
 """Interfaz de línea de comandos.
 
+    python -m pjud conectar --url URL --token T   # vincula con la app "Causas PJUD"
     python -m pjud plantilla                      # crea config/causas.xlsx
     python -m pjud revisar                        # valida las causas sin conectarse
     python -m pjud publica  [--config config/causas.xlsx] [--oculto]
@@ -41,21 +42,63 @@ def _salidas(resultados: list[dict], carpeta: Path, prefijo: str) -> int:
     return 3 if novedades else 0
 
 
-def cmd_publica(a) -> int:
-    from .publica import ejecutar_lote
+def _cargar_configuracion(a):
+    """Origen de las causas: --config explícito; si no, la app (si está conectada y no se pidió --local);
+    si no, la planilla o el YAML locales. Devuelve (cfg, usa_app)."""
+    from .app import cargar_conexion, obtener_causas
+    from .config import configurar
 
+    if not a.config and not getattr(a, "local", False) and cargar_conexion():
+        log.info("Causas desde la app «Causas PJUD»")
+        datos = obtener_causas()
+        yaml_local = RAIZ / "config" / "causas.yaml"
+        if yaml_local.exists():
+            import yaml
+            datos["opciones"] = (yaml.safe_load(yaml_local.read_text(encoding="utf-8")) or {}).get("opciones")
+        return configurar(datos), True
     ruta = a.config or ruta_causas_por_defecto()
     log.info("Causas desde %s", ruta)
-    cfg = cargar_causas(ruta)
+    return cargar_causas(ruta), False
+
+
+def cmd_publica(a) -> int:
+    from datetime import datetime
+
+    from .publica import ejecutar_lote
+
+    cfg, usa_app = _cargar_configuracion(a)
     sel = cargar_selectores(a.selectores)
     total = len(cfg.por_rol) + len(cfg.por_persona_juridica) + len(cfg.por_nombre)
     if not total:
-        print("La configuración no tiene consultas.")
+        print("No hay causas activas para consultar.")
         return 1
+    inicio = datetime.now()
     with navegador(visible=not a.oculto, pausa_seg=cfg.opciones.pausa_entre_consultas_seg,
                    lento_ms=a.lento) as nav:
         resultados = ejecutar_lote(nav, sel, cfg)
-    return _salidas(resultados, RAIZ / cfg.opciones.carpeta_salida, "publica")
+    codigo = _salidas(resultados, RAIZ / cfg.opciones.carpeta_salida, "publica")
+    if usa_app:
+        from .app import ErrorApp, enviar_resultados
+        try:
+            r = enviar_resultados(resultados, inicio, datetime.now())
+            print(f"App actualizada: {r.get('movimientos_nuevos', 0)} movimiento(s) nuevo(s), "
+                  f"{r.get('detectadas_nuevas', 0)} demanda(s) detectada(s).")
+        except ErrorApp as e:
+            print(f"No se pudieron enviar los resultados a la app: {e}\n"
+                  "Los resultados quedaron guardados en salidas/.")
+            return 6
+    return codigo
+
+
+def cmd_conectar(a) -> int:
+    from .app import guardar_conexion, probar_conexion
+
+    conexion = {"url": a.url.strip().rstrip("/"), "token": a.token.strip()}
+    r = probar_conexion(conexion)
+    ruta = guardar_conexion(a.url, a.token)
+    print(f"Conectado con la app: {r['causas']} causa(s) y {r['clientes']} cliente(s) activos.\n"
+          f"Conexión guardada en {ruta} (trátela como una contraseña).")
+    return 0
 
 
 def cmd_login(a) -> int:
@@ -115,9 +158,8 @@ def cmd_plantilla(a) -> int:
 
 
 def cmd_revisar(a) -> int:
-    ruta = a.config or ruta_causas_por_defecto()
-    cfg = cargar_causas(ruta)
-    print(f"{ruta}: sin errores.")
+    cfg, usa_app = _cargar_configuracion(a)
+    print(f"{'App «Causas PJUD»' if usa_app else (a.config or ruta_causas_por_defecto())}: sin errores.")
     print(f"  Causas por RIT/ROL: {len(cfg.por_rol)}")
     for c in cfg.por_rol:
         print(f"    · {c.etiqueta}")
@@ -144,6 +186,7 @@ def construir_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("publica", help="Consulta Unificada (sin ClaveÚnica)")
     sp.add_argument("--config", default=None,
                     help="config/causas.xlsx si existe; si no, config/causas.yaml")
+    sp.add_argument("--local", action="store_true", help="usar la planilla local aunque haya conexión con la app")
     sp.add_argument("--oculto", action="store_true", help="navegador sin ventana (no podrá resolver CAPTCHA)")
     sp.add_argument("--lento", type=int, default=0, help="ms de retardo por acción (para observar)")
     sp.set_defaults(func=cmd_publica)
@@ -171,7 +214,13 @@ def construir_parser() -> argparse.ArgumentParser:
 
     sr = sub.add_parser("revisar", help="Valida las causas ingresadas sin conectarse al portal")
     sr.add_argument("--config", default=None)
+    sr.add_argument("--local", action="store_true")
     sr.set_defaults(func=cmd_revisar)
+
+    sk = sub.add_parser("conectar", help="Vincula el script con la app web «Causas PJUD»")
+    sk.add_argument("--url", required=True, help="URL base de las funciones (la muestra la app)")
+    sk.add_argument("--token", required=True, help="token de sincronización generado en la app")
+    sk.set_defaults(func=cmd_conectar)
 
     so = sub.add_parser("logout", help="Elimina la sesión guardada en este equipo")
     so.set_defaults(func=cmd_logout)
@@ -191,10 +240,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Detenido: {e}")
         return 4
     except Exception as e:  # noqa: BLE001
+        from .app import ErrorApp
         from .publica import PortalNoDisponible
         if isinstance(e, PortalNoDisponible):
             print(f"Portal no disponible: {e}")
             return 5
+        if isinstance(e, ErrorApp):
+            print(f"Error de conexión con la app: {e}")
+            return 6
         raise
     except KeyboardInterrupt:
         print("\nInterrumpido por el usuario.")

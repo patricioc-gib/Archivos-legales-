@@ -77,6 +77,27 @@ Detalles de la planilla:
 `opciones` fija la pausa entre consultas (10 s por defecto, mínimo 5 s), y
 rige también cuando las causas se ingresan en la planilla.
 
+### Alternativa recomendada: app web «Causas PJUD»
+
+Las causas y los clientes también pueden gestionarse en la app web «Causas
+PJUD», construida en Lovable. Desde ella se pueden ingresar, editar,
+pausar y eliminar causas, y revisar los movimientos y las demandas nuevas
+detectadas, incluso desde el celular. Para vincular el script con la app:
+
+1. En la app, un administrador entra a **Conexión con el script** y genera
+   un token. El token se muestra una sola vez.
+2. En el computador del estudio, ejecute:
+   ```bash
+   python -m pjud conectar --url <URL que muestra la app> --token <TOKEN>
+   ```
+   La conexión se guarda en `sesion/app.json`, con permisos 600.
+
+Desde entonces, `python -m pjud publica` lee las causas activas desde la app
+y, al terminar, le envía el estado de cada causa, los movimientos nuevos y
+las demandas detectadas por RUT. Los archivos de `salidas/` se siguen
+generando como respaldo local. Para usar la planilla local aunque exista la
+conexión, agregue `--local`.
+
 ## 3. Uso
 
 ### Causas públicas
@@ -123,7 +144,7 @@ En `salidas/` se generan estos archivos:
 Códigos de salida: `0` sin novedades · `3` hay novedades · `1` error de
 configuración · `2` sesión expirada · `4` bloqueo del servidor · `5` el
 portal no está entregando la Consulta Unificada (falla del PJUD; reintente
-más tarde).
+más tarde) · `6` no se pudo contactar la app «Causas PJUD».
 
 ## 4. Ejecución programada
 
