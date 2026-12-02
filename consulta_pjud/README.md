@@ -90,8 +90,9 @@ detectadas, incluso desde el celular. Para vincular el script con la app:
    ```bash
    python -m pjud conectar
    ```
-   El comando pide la URL y luego el token, que no se muestra en pantalla
-   ni queda en el historial de la Terminal.
+   El comando pide la URL. Luego, en macOS, pide copiar el token en la app y
+   presionar Enter: lo lee del portapapeles (sin pegarlo en la Terminal) y
+   después vacía el portapapeles. En otros sistemas lo pide sin mostrarlo.
    La conexión se guarda en `sesion/app.json`, con permisos 600.
 
 Desde entonces, `python -m pjud publica` lee las causas activas desde la app

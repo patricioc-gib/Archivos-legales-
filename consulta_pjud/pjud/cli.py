@@ -90,13 +90,37 @@ def cmd_publica(a) -> int:
     return codigo
 
 
+def shutil_pbcopy() -> bool:
+    """Vacía el portapapeles en macOS después de leer el token."""
+    import shutil
+    import subprocess
+    if shutil.which("pbcopy"):
+        subprocess.run(["pbcopy"], input="", text=True)
+        return True
+    return False
+
+
 def cmd_conectar(a) -> int:
     import getpass
 
     from .app import guardar_conexion, probar_conexion
 
     url = a.url or input("Pegue la URL que muestra la app en «Conexión con el script» y presione Enter:\n> ")
-    token = a.token or getpass.getpass("Pegue el token (no se verá en pantalla) y presione Enter:\n> ")
+    token = a.token or ""
+    if not token:
+        import shutil
+        import subprocess
+        if shutil.which("pbpaste"):  # macOS: se lee del portapapeles, sin pegarlo en la Terminal
+            input("\nAhora, en la app, pulse el botón para COPIAR el token.\n"
+                  "Luego vuelva aquí y presione solo Enter (no pegue nada)... ")
+            token = subprocess.run(["pbpaste"], capture_output=True, text=True).stdout.strip()
+            if token.startswith("pjud_"):
+                print(f"Token leído del portapapeles: pjud_…{token[-4:]}")
+            else:
+                print("El portapapeles no contiene un token (debe empezar con «pjud_»). Cópielo de nuevo en la app.")
+                return 1
+        else:
+            token = getpass.getpass("Pegue el token (no se verá en pantalla) y presione Enter:\n> ")
     url = url.strip().strip("<>\"' ").rstrip("/")
     token = token.strip().strip("<>\"' ")
     if not url or not token:
@@ -108,6 +132,8 @@ def cmd_conectar(a) -> int:
     ruta = guardar_conexion(a.url, a.token)
     print(f"Conectado con la app: {r['causas']} causa(s) y {r['clientes']} cliente(s) activos.\n"
           f"Conexión guardada en {ruta} (trátela como una contraseña).")
+    if not a.token and shutil_pbcopy():
+        print("Por seguridad, se vació el portapapeles.")
     return 0
 
 
