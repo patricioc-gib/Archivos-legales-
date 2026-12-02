@@ -20,12 +20,15 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
+from . import __version__
 from .config import ErrorConfiguracion, sin_tildes
 from .historial import identidad_fila, movimientos_de
 from .navegador import CARPETA_SESION
 
 ARCHIVO_CONEXION = CARPETA_SESION / "app.json"
 TIMEOUT_SEG = 60
+# El script se identifica con su propio nombre ante la app del estudio (Cloudflare rechaza el genérico de Python)
+AGENTE = f"consulta-pjud/{__version__} (script del estudio)"
 
 
 class ErrorApp(RuntimeError):
@@ -56,12 +59,14 @@ def _llamar(metodo: str, funcion: str, cuerpo: dict | None = None, conexion: dic
     datos = json.dumps(cuerpo, ensure_ascii=False).encode("utf-8") if cuerpo is not None else None
     req = urllib.request.Request(f"{conexion['url']}/{funcion}", data=datos, method=metodo,
                                  headers={"x-sync-token": conexion["token"], "Content-Type": "application/json",
-                                          "Accept": "application/json"})
+                                          "Accept": "application/json", "User-Agent": AGENTE})
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT_SEG) as resp:
             return json.loads(resp.read().decode("utf-8") or "{}")
     except urllib.error.HTTPError as e:
-        detalle = e.read().decode("utf-8", "replace")[:300]
+        detalle = e.read().decode("utf-8", "replace")
+        detalle = detalle if detalle.lstrip().startswith("{") else "respuesta no JSON (página de error del servidor)"
+        detalle = detalle[:300]
         if e.code == 401:
             raise ErrorApp("La app rechazó el token (401). Genere uno nuevo en 'Conexión con el script'.") from e
         raise ErrorApp(f"La app respondió {e.code}: {detalle}") from e

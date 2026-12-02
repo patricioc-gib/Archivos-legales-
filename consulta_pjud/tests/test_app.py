@@ -30,6 +30,7 @@ class _Falso(BaseHTTPRequestHandler):
         self.wfile.write(datos)
 
     def do_GET(self):  # noqa: N802
+        assert self.headers.get("User-Agent", "").startswith("consulta-pjud/")
         if self.headers.get("x-sync-token") != "secreto":
             self.send_response(401); self.end_headers(); return
         self._ok(CAUSAS_APP)
