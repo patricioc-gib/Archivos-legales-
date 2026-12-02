@@ -19,7 +19,9 @@ urls:
 
 acceso_invitado:
   # Botón "Consulta causas" de la portada (no requiere ClaveÚnica)
-  boton_consulta_causas: "button:has-text('Consulta causas')"
+  boton_consulta_causas: "button:has-text('Consulta causas'):visible"
+  # Avisos emergentes de la portada (interrupciones de servicio, etc.) que tapan los botones
+  cerrar_avisos: ".modal.show button[data-dismiss='modal']:visible, .modal.in button[data-dismiss='modal']:visible"
   # Si el portal muestra un menú en vez de abrir directamente la consulta
   enlace_consulta_unificada: "a:has-text('Consulta Unificada'), a:has-text('Consulta causas')"
 

@@ -67,6 +67,30 @@ def _clic(nav: Navegador, selector: str) -> None:
 
 
 # ------------------------------------------------------------------ navegación
+def cerrar_avisos(nav: Navegador, sel: dict) -> list[str]:
+    """Cierra los avisos emergentes de la portada y devuelve su texto (se registra en el log)."""
+    selector = sel["acceso_invitado"].get("cerrar_avisos")
+    textos: list[str] = []
+    if not selector:
+        return textos
+    pagina = nav.pagina
+    pagina.wait_for_timeout(1_500)  # los avisos aparecen con una animación
+    for _ in range(5):
+        boton = pagina.locator(selector).first
+        if not boton.count():
+            break
+        try:
+            modal = boton.locator("xpath=ancestor::div[contains(@class,'modal')][1]")
+            textos.append(" ".join(modal.inner_text(timeout=2_000).split())[:500])
+        except Exception:  # noqa: BLE001
+            pass
+        boton.click()
+        pagina.wait_for_timeout(800)
+    for t in textos:
+        log.info("Aviso del portal: %s", t)
+    return textos
+
+
 def abrir_consulta_unificada(nav: Navegador, sel: dict) -> None:
     pagina = nav.pagina
     pagina.goto(sel["urls"]["inicio"], wait_until="domcontentloaded")
@@ -75,12 +99,14 @@ def abrir_consulta_unificada(nav: Navegador, sel: dict) -> None:
     pestana = pagina.locator(cu["pestana_rit"]).first
     if pestana.count() and pestana.is_visible():
         return  # ya estamos en la consulta
+    cerrar_avisos(nav, sel)
     _clic(nav, sel["acceso_invitado"]["boton_consulta_causas"])
     pagina.wait_for_load_state("domcontentloaded")
     nav.verificar_bloqueo()
     try:
         pagina.locator(cu["pestana_rit"]).first.wait_for(timeout=15_000)
     except PWTimeout:
+        nav.verificar_bloqueo()  # el rechazo del WAF llega tras una redirección
         enlace = pagina.locator(sel["acceso_invitado"]["enlace_consulta_unificada"])
         if enlace.count():
             enlace.first.click()
