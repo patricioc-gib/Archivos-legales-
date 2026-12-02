@@ -20,7 +20,7 @@ python -m venv .venv
 # Windows: .venv\Scripts\activate     macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 playwright install chromium
-cp config/causas.ejemplo.yaml config/causas.yaml   # Windows: copy ...
+python -m pjud plantilla      # crea config/causas.xlsx para ingresar las causas
 ```
 
 Requisitos: Python 3.10 o superior.
@@ -30,27 +30,52 @@ Requisitos: Python 3.10 o superior.
 > servidores en la nube. El script **no** intenta eludir ese rechazo: cuando
 > lo detecta, se detiene y lo informa.
 
-## 2. Configuración de las causas
+## 2. Ingreso de las causas: planilla Excel
 
-Edite `config/causas.yaml`. Admite tres tipos de búsqueda:
+La forma más simple es una planilla. Créela una vez:
 
-- **`por_rol`**: competencia, corte, tribunal, tipo o libro, rol y año. Es la
-  búsqueda más precisa, y la única en que se abre la ficha y se extrae el
-  historial completo de trámites.
-- **`por_persona_juridica`**: RUT (pestaña "Búsqueda por Rut Persona
-  Jurídica", búsqueda exacta) o solo razón social (pestaña "Búsqueda por
-  Nombre", opción "Persona Jurídica"). El RUT se valida con el dígito
-  verificador antes de consultar. Sirve para vigilar si aparecen
-  demandas nuevas contra un cliente.
-- **`por_nombre`**: persona natural (nombres y apellidos).
+```bash
+python -m pjud plantilla        # crea config/causas.xlsx
+```
 
-Los textos de corte, tribunal y tipo se comparan sin distinguir mayúsculas ni
-tildes, y basta con que coincida una parte. Por ejemplo, `"Santiago"` encuentra
-"C.A. de Santiago". Si existe una coincidencia exacta, tiene preferencia. Si
-el texto no aparece en la lista, el error muestra las opciones disponibles.
+Ábrala con Excel o Numbers. Tiene tres hojas:
 
-La pausa entre consultas (`pausa_entre_consultas_seg`) es de 10 s por defecto
-y no puede bajar de 5 s.
+- **Causas**: una fila por causa, con las columnas Nombre interno,
+  Competencia (lista desplegable), Corte, Tribunal, Libro / Tipo, Rol, Año,
+  Activa (Sí/No) y Notas. Para el RIT C-1234-2025, escriba Libro `C`, Rol
+  `1234` y Año `2025`. Con «Activa = No» la causa queda pausada sin borrarla.
+- **Clientes**: los RUT de clientes empresa que quiere vigilar, para detectar
+  demandas nuevas en su contra. En «Competencias» puede indicar varias,
+  separadas por coma (`civil, laboral`).
+- **Instrucciones**: cómo llenar cada columna.
+
+Guárdela con el mismo nombre y luego compruebe que quedó bien, sin
+conectarse al portal:
+
+```bash
+python -m pjud revisar
+```
+
+Si hay un error, el mensaje indica la hoja y la fila (por ejemplo, «hoja
+«Causas», fila 7: indique 'tribunal'»).
+
+Detalles de la planilla:
+
+- Los textos de corte y tribunal se comparan sin distinguir mayúsculas ni
+  tildes, y basta con que coincida una parte. Por ejemplo, `Santiago`
+  encuentra «C.A. de Santiago». Si el texto no aparece en el portal, el
+  reporte lo informa con las opciones disponibles y el script sigue con las
+  demás causas.
+- Con RUT, la búsqueda usa la pestaña «Búsqueda por Rut Persona Jurídica»,
+  que es exacta. El RUT se valida con el dígito verificador.
+- Si existe `config/causas.xlsx`, el script la usa. Si no existe, usa
+  `config/causas.yaml`.
+
+**Alternativa en texto (YAML).** Copie `config/causas.ejemplo.yaml` como
+`config/causas.yaml`. Admite además búsquedas por nombre de persona natural
+(`por_nombre`) y por razón social sin RUT. En ese archivo, la sección
+`opciones` fija la pausa entre consultas (10 s por defecto, mínimo 5 s), y
+rige también cuando las causas se ingresan en la planilla.
 
 ## 3. Uso
 
@@ -189,7 +214,8 @@ efectivas en la carpeta electrónica.
 ```
 consulta_pjud/
 ├── config/
-│   ├── causas.ejemplo.yaml   # plantilla de causas a vigilar
+│   ├── causas.xlsx           # planilla de causas (se crea con "plantilla"; no se versiona)
+│   ├── causas.ejemplo.yaml   # alternativa en texto
 │   └── selectores.yaml       # selectores del portal (ajustables)
 ├── pjud/
 │   ├── cli.py                # comandos

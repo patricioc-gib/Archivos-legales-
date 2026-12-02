@@ -1,6 +1,8 @@
 """Interfaz de línea de comandos.
 
-    python -m pjud publica  [--config config/causas.yaml] [--oculto]
+    python -m pjud plantilla                      # crea config/causas.xlsx
+    python -m pjud revisar                        # valida las causas sin conectarse
+    python -m pjud publica  [--config config/causas.xlsx] [--oculto]
     python -m pjud login    [--asistido]
     python -m pjud privada  [--competencias civil,laboral] [--detalle]
     python -m pjud calibrar [--privada]
@@ -15,7 +17,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .config import COMPETENCIAS, RAIZ, ErrorConfiguracion, cargar_causas, cargar_selectores
+from .config import COMPETENCIAS, RAIZ, ErrorConfiguracion, cargar_causas, cargar_selectores, ruta_causas_por_defecto
 from .exportar import guardar_csv, guardar_json, reporte_markdown
 from .historial import Historial
 from .navegador import BloqueoServidor, Navegador, navegador
@@ -42,7 +44,9 @@ def _salidas(resultados: list[dict], carpeta: Path, prefijo: str) -> int:
 def cmd_publica(a) -> int:
     from .publica import ejecutar_lote
 
-    cfg = cargar_causas(a.config)
+    ruta = a.config or ruta_causas_por_defecto()
+    log.info("Causas desde %s", ruta)
+    cfg = cargar_causas(ruta)
     sel = cargar_selectores(a.selectores)
     total = len(cfg.por_rol) + len(cfg.por_persona_juridica) + len(cfg.por_nombre)
     if not total:
@@ -102,6 +106,29 @@ def cmd_calibrar(a) -> int:
     return 0
 
 
+def cmd_plantilla(a) -> int:
+    from .planilla import crear_plantilla
+
+    ruta = crear_plantilla(a.ruta)
+    print(f"Planilla creada: {ruta}\nÁbrala con Excel o Numbers, ingrese las causas y guárdela con el mismo nombre.")
+    return 0
+
+
+def cmd_revisar(a) -> int:
+    ruta = a.config or ruta_causas_por_defecto()
+    cfg = cargar_causas(ruta)
+    print(f"{ruta}: sin errores.")
+    print(f"  Causas por RIT/ROL: {len(cfg.por_rol)}")
+    for c in cfg.por_rol:
+        print(f"    · {c.etiqueta}")
+    print(f"  Búsquedas por RUT/razón social: {len(cfg.por_persona_juridica)}")
+    for c in cfg.por_persona_juridica:
+        print(f"    · {c.etiqueta}")
+    if cfg.por_nombre:
+        print(f"  Búsquedas por nombre: {len(cfg.por_nombre)}")
+    return 0
+
+
 def cmd_logout(_a) -> int:
     print("Sesión local eliminada." if Navegador.borrar_sesion() else "No había sesión guardada.")
     return 0
@@ -115,7 +142,8 @@ def construir_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="comando", required=True)
 
     sp = sub.add_parser("publica", help="Consulta Unificada (sin ClaveÚnica)")
-    sp.add_argument("--config", default=str(RAIZ / "config" / "causas.yaml"))
+    sp.add_argument("--config", default=None,
+                    help="config/causas.xlsx si existe; si no, config/causas.yaml")
     sp.add_argument("--oculto", action="store_true", help="navegador sin ventana (no podrá resolver CAPTCHA)")
     sp.add_argument("--lento", type=int, default=0, help="ms de retardo por acción (para observar)")
     sp.set_defaults(func=cmd_publica)
@@ -136,6 +164,14 @@ def construir_parser() -> argparse.ArgumentParser:
     sc = sub.add_parser("calibrar", help="Inventario de controles para ajustar selectores.yaml")
     sc.add_argument("--privada", action="store_true", help="calibrar con la sesión iniciada")
     sc.set_defaults(func=cmd_calibrar)
+
+    sx = sub.add_parser("plantilla", help="Crea la planilla Excel para ingresar las causas")
+    sx.add_argument("--ruta", default=str(RAIZ / "config" / "causas.xlsx"))
+    sx.set_defaults(func=cmd_plantilla)
+
+    sr = sub.add_parser("revisar", help="Valida las causas ingresadas sin conectarse al portal")
+    sr.add_argument("--config", default=None)
+    sr.set_defaults(func=cmd_revisar)
 
     so = sub.add_parser("logout", help="Elimina la sesión guardada en este equipo")
     so.set_defaults(func=cmd_logout)

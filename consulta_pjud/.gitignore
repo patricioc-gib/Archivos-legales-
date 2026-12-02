@@ -9,3 +9,6 @@ __pycache__/
 .pytest_cache/
 config/causas.yaml
 .venv/
+# Planilla de causas del estudio (datos de clientes)
+config/causas.xlsx
+~$*.xlsx
