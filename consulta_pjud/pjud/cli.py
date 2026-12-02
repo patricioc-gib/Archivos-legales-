@@ -1,6 +1,6 @@
 """Interfaz de línea de comandos.
 
-    python -m pjud conectar --url URL --token T   # vincula con la app "Causas PJUD"
+    python -m pjud conectar                       # vincula con la app (pregunta URL y token)
     python -m pjud plantilla                      # crea config/causas.xlsx
     python -m pjud revisar                        # valida las causas sin conectarse
     python -m pjud publica  [--config config/causas.xlsx] [--oculto]
@@ -91,9 +91,19 @@ def cmd_publica(a) -> int:
 
 
 def cmd_conectar(a) -> int:
+    import getpass
+
     from .app import guardar_conexion, probar_conexion
 
-    conexion = {"url": a.url.strip().rstrip("/"), "token": a.token.strip()}
+    url = a.url or input("Pegue la URL que muestra la app en «Conexión con el script» y presione Enter:\n> ")
+    token = a.token or getpass.getpass("Pegue el token (no se verá en pantalla) y presione Enter:\n> ")
+    url = url.strip().strip("<>\"' ").rstrip("/")
+    token = token.strip().strip("<>\"' ")
+    if not url or not token:
+        print("Falta la URL o el token.")
+        return 1
+    a.url, a.token = url, token
+    conexion = {"url": url, "token": token}
     r = probar_conexion(conexion)
     ruta = guardar_conexion(a.url, a.token)
     print(f"Conectado con la app: {r['causas']} causa(s) y {r['clientes']} cliente(s) activos.\n"
@@ -218,8 +228,8 @@ def construir_parser() -> argparse.ArgumentParser:
     sr.set_defaults(func=cmd_revisar)
 
     sk = sub.add_parser("conectar", help="Vincula el script con la app web «Causas PJUD»")
-    sk.add_argument("--url", required=True, help="URL base de las funciones (la muestra la app)")
-    sk.add_argument("--token", required=True, help="token de sincronización generado en la app")
+    sk.add_argument("--url", default=None, help="URL base (la muestra la app); si se omite, se pregunta")
+    sk.add_argument("--token", default=None, help="token generado en la app; si se omite, se pregunta sin mostrarlo")
     sk.set_defaults(func=cmd_conectar)
 
     so = sub.add_parser("logout", help="Elimina la sesión guardada en este equipo")

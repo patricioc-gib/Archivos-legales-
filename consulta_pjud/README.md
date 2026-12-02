@@ -88,8 +88,10 @@ detectadas, incluso desde el celular. Para vincular el script con la app:
    un token. El token se muestra una sola vez.
 2. En el computador del estudio, ejecute:
    ```bash
-   python -m pjud conectar --url <URL que muestra la app> --token <TOKEN>
+   python -m pjud conectar
    ```
+   El comando pide la URL y luego el token, que no se muestra en pantalla
+   ni queda en el historial de la Terminal.
    La conexión se guarda en `sesion/app.json`, con permisos 600.
 
 Desde entonces, `python -m pjud publica` lee las causas activas desde la app
