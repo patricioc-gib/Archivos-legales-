@@ -72,3 +72,20 @@ def test_busquedas_sucesivas_no_leen_resultados_anteriores(nav_sim):
     assert r["n_resultados"] == 2
     vacia = ConsultaRol(competencia="civil", corte="Santiago", tribunal="2º Juzgado Civil", tipo="C", rol=1, anio=2025)
     assert consultar_por_rol(nav, sel, vacia, abrir_detalle=False)["n_resultados"] == 0
+
+
+def test_falla_del_portal_se_informa_como_no_disponible(tmp_path):
+    """Si el portal responde 404 al cargar el formulario, se informa PortalNoDisponible."""
+    from pjud.publica import PortalNoDisponible, abrir_consulta_unificada
+    pagina = tmp_path / "portal_caido.html"
+    pagina.write_text(
+        "<!doctype html><meta charset='utf-8'>"
+        "<button onclick=\"fetch('consultaUnificada.php').catch(()=>{})\">Consulta causas</button>"
+        "<a href='#' onclick=\"fetch('consultaUnificada.php').catch(()=>{})\">Consulta Unificada</a>",
+        encoding="utf-8")
+    sel = cargar_selectores()
+    sel["urls"]["inicio"] = pagina.as_uri()
+    with navegador(visible=False, pausa_seg=0.1, ejecutable=EJECUTABLE) as nav:
+        nav.pagina.route("**/consultaUnificada.php", lambda r: r.fulfill(status=404, body="no"))
+        with pytest.raises(PortalNoDisponible, match="404"):
+            abrir_consulta_unificada(nav, sel)

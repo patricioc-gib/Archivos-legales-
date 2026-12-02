@@ -154,6 +154,12 @@ def main(argv: list[str] | None = None) -> int:
     except BloqueoServidor as e:
         print(f"Detenido: {e}")
         return 4
+    except Exception as e:  # noqa: BLE001
+        from .publica import PortalNoDisponible
+        if isinstance(e, PortalNoDisponible):
+            print(f"Portal no disponible: {e}")
+            return 5
+        raise
     except KeyboardInterrupt:
         print("\nInterrumpido por el usuario.")
         return 130

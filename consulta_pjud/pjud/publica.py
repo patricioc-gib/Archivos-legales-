@@ -18,6 +18,10 @@ class ElementoNoEncontrado(RuntimeError):
     pass
 
 
+class PortalNoDisponible(RuntimeError):
+    """El portal responde, pero no entrega la Consulta Unificada (falla del servidor del PJUD)."""
+
+
 # ------------------------------------------------------------------ utilidades
 def elegir_opcion(nav: Navegador, selector: str, texto: str, espera_ms: int = 15_000) -> str:
     """Elige en un <select> la opción cuyo texto contiene `texto` (sin tildes ni mayúsculas).
@@ -99,21 +103,42 @@ def abrir_consulta_unificada(nav: Navegador, sel: dict) -> None:
     pestana = pagina.locator(cu["pestana_rit"]).first
     if pestana.count() and pestana.is_visible():
         return  # ya estamos en la consulta
-    cerrar_avisos(nav, sel)
-    _clic(nav, sel["acceso_invitado"]["boton_consulta_causas"])
-    pagina.wait_for_load_state("domcontentloaded")
-    nav.verificar_bloqueo()
+    # El formulario se carga por AJAX desde consultaUnificada.php; se vigila su respuesta
+    # para distinguir una falla del portal de un selector desactualizado.
+    errores_formulario: list[int] = []
+
+    def _vigilar(respuesta) -> None:
+        if "consultaUnificada" in respuesta.url and respuesta.status >= 400:
+            errores_formulario.append(respuesta.status)
+
+    pagina.on("response", _vigilar)
     try:
-        pagina.locator(cu["pestana_rit"]).first.wait_for(timeout=15_000)
-    except PWTimeout:
-        nav.verificar_bloqueo()  # el rechazo del WAF llega tras una redirección
+        cerrar_avisos(nav, sel)
+        _clic(nav, sel["acceso_invitado"]["boton_consulta_causas"])
+        pagina.wait_for_load_state("domcontentloaded")
+        nav.verificar_bloqueo()
+        try:
+            pagina.locator(cu["pestana_rit"]).first.wait_for(timeout=15_000)
+            return
+        except PWTimeout:
+            nav.verificar_bloqueo()  # el rechazo del WAF llega tras una redirección
         enlace = pagina.locator(sel["acceso_invitado"]["enlace_consulta_unificada"])
         if enlace.count():
-            enlace.first.click()
-            pagina.locator(cu["pestana_rit"]).first.wait_for(timeout=20_000)
-        else:
-            nav.diagnosticar("consulta_unificada_no_abre")
-            raise ElementoNoEncontrado("No se pudo abrir la Consulta Unificada. Revise diagnostico/.")
+            enlace.first.click()  # "Consulta Unificada" del menú lateral
+            try:
+                pagina.locator(cu["pestana_rit"]).first.wait_for(timeout=20_000)
+                return
+            except PWTimeout:
+                pass
+        nav.diagnosticar("consulta_unificada_no_abre")
+        if errores_formulario:
+            raise PortalNoDisponible(
+                f"El portal del Poder Judicial no está entregando la Consulta Unificada "
+                f"(respuesta {errores_formulario[-1]} del servidor). Es una falla del portal, no del script: "
+                "reintente más tarde.")
+        raise ElementoNoEncontrado("No se pudo abrir la Consulta Unificada. Revise diagnostico/.")
+    finally:
+        pagina.remove_listener("response", _vigilar)
 
 
 _JS_MARCAR_VIEJOS = """([selTabla, vacio]) => {

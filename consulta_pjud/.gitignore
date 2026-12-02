@@ -8,3 +8,4 @@ diagnostico/
 __pycache__/
 .pytest_cache/
 config/causas.yaml
+.venv/

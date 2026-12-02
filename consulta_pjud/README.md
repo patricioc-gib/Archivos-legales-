@@ -96,7 +96,9 @@ En `salidas/` se generan estos archivos:
   ejecución de cada consulta solo registra la línea base.
 
 Códigos de salida: `0` sin novedades · `3` hay novedades · `1` error de
-configuración · `2` sesión expirada · `4` bloqueo del servidor.
+configuración · `2` sesión expirada · `4` bloqueo del servidor · `5` el
+portal no está entregando la Consulta Unificada (falla del PJUD; reintente
+más tarde).
 
 ## 4. Ejecución programada
 

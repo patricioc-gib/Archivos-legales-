@@ -23,7 +23,8 @@ acceso_invitado:
   # Avisos emergentes de la portada (interrupciones de servicio, etc.) que tapan los botones
   cerrar_avisos: ".modal.show button[data-dismiss='modal']:visible, .modal.in button[data-dismiss='modal']:visible"
   # Si el portal muestra un menú en vez de abrir directamente la consulta
-  enlace_consulta_unificada: "a:has-text('Consulta Unificada'), a:has-text('Consulta causas')"
+  # Enlace "Consulta Unificada" del menú lateral (verificado 02-12-2026)
+  enlace_consulta_unificada: "a[onclick*='consultaUnificada']:visible, a:has-text('Consulta Unificada'):visible"
 
 consulta_unificada:
   # Verificados contra el portal real el 02-12-2026.
