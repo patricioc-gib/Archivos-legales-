@@ -37,8 +37,10 @@ Edite `config/causas.yaml`. Admite tres tipos de búsqueda:
 - **`por_rol`**: competencia, corte, tribunal, tipo o libro, rol y año. Es la
   búsqueda más precisa, y la única en que se abre la ficha y se extrae el
   historial completo de trámites.
-- **`por_persona_juridica`**: RUT y/o razón social. El RUT se valida con el
-  dígito verificador antes de consultar. Sirve para vigilar si aparecen
+- **`por_persona_juridica`**: RUT (pestaña "Búsqueda por Rut Persona
+  Jurídica", búsqueda exacta) o solo razón social (pestaña "Búsqueda por
+  Nombre", opción "Persona Jurídica"). El RUT se valida con el dígito
+  verificador antes de consultar. Sirve para vigilar si aparecen
   demandas nuevas contra un cliente.
 - **`por_nombre`**: persona natural (nombres y apellidos).
 
@@ -131,14 +133,13 @@ el texto y las opciones de cada control visible. Copie el selector correcto en
 el YAML. Además, cuando una consulta falla, el script guarda en `diagnostico/`
 una captura de pantalla y el HTML de la página.
 
-> **Estado de verificación.** Los selectores marcados `VERIFICAR` en el YAML
-> provienen de la estructura conocida del portal, pero no pudieron
-> comprobarse en vivo al escribir el script, porque el cortafuegos del PJUD
-> rechaza los servidores en la nube. Antes del primer uso real, ejecute
-> `calibrar` una vez. La lógica del script (listas dependientes cargadas por
-> AJAX, espera de resultados, apertura de fichas, extracción del historial,
-> detección de novedades) sí está probada contra una página local que imita
-> el portal (`tests/`).
+> **Estado de verificación (02-12-2026).** Los campos de los formularios de
+> búsqueda por RIT, por nombre y por RUT de persona jurídica se verificaron
+> contra el portal real. Falta confirmar con una causa real la tabla de
+> resultados, la ficha de la causa y la sección "Mis Causas" (selectores
+> `tabla_resultados`, `enlace_detalle_en_fila`, `modal_detalle` y `privada`).
+> La lógica del script está probada contra una página local que imita el
+> portal (`tests/`).
 
 ## 6. Marco normativo y límites de uso
 

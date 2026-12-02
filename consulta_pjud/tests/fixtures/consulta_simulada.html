@@ -5,7 +5,7 @@
 <!-- Página de prueba que imita la estructura de la Consulta Unificada. NO es el portal real. -->
 <button id="cc" onclick="document.getElementById('consulta').classList.remove('oculto')">Consulta causas</button>
 <div id="consulta" class="oculto">
-  <ul class="nav-tabs"><li><a href="#rit">Búsqueda por RIT</a></li><li><a href="#jur">Persona Jurídica</a></li></ul>
+  <ul class="nav-tabs"><li><a href="#rit">Búsqueda por RIT</a></li><li><a href="#jur">Búsqueda por Rut Persona Jurídica</a></li></ul>
   <select id="competencia" onchange="cargarCortes()">
     <option value="0">Seleccione</option><option value="1">Corte Suprema</option>
     <option value="3">Civil</option><option value="4">Laboral</option></select>
@@ -16,7 +16,9 @@
   <button id="btnConConsulta" onclick="buscar()">Buscar</button>
 
   <select id="jurCompetencia"><option value="0">Seleccione</option><option value="3">Civil</option></select>
-  <input id="jurRut"><input id="jurNombre"><input id="jurEra">
+  <select id="corteJur"><option value="0">Seleccione Corte...</option></select>
+  <select id="jurTribunal"><option value="0">Seleccione Tribunal...</option></select>
+  <input id="rutJur" type="number"><input id="dvJur"><input id="eraJur" type="number">
   <button id="btnConConsultaJur" onclick="buscarJur()">Buscar</button>
 </div>
 <div id="verDetalle"></div>
@@ -36,7 +38,7 @@ function buscar(){
   setTimeout(()=>{ document.getElementById('verDetalle').innerHTML = (rol==='1234' && tri==='259')
     ? tabla([['C-1234-2025','10/03/2025','ACME S.A./PÉREZ','1º Juzgado Civil de Santiago']])
     : '<p>No se encontraron resultados</p>'; }, 600); }
-function buscarJur(){ setTimeout(()=>{ document.getElementById('verDetalle').innerHTML =
+function buscarJur(){ if (document.getElementById('rutJur').value!=='76123456' || document.getElementById('dvJur').value!=='0') { document.getElementById('verDetalle').innerHTML='<p>No se encontraron resultados</p>'; return; } setTimeout(()=>{ document.getElementById('verDetalle').innerHTML =
   tabla([['C-1234-2025','10/03/2025','ACME S.A./PÉREZ','1º Juzgado Civil de Santiago'],['C-77-2025','02/05/2025','BANCO/ACME S.A.','2º Juzgado Civil de Santiago']]); }, 600); }
 function detalle(rol){
   document.getElementById('contenidoModal').innerHTML =

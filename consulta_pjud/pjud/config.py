@@ -56,6 +56,7 @@ class ConsultaRol:
     corte: str | None = None
     tribunal: str | None = None
     alias: str | None = None
+    tipo_busqueda: str | None = None  # Corte Suprema / Apelaciones: "Recurso ..." o "Expediente de 1ª Instancia"
 
     @property
     def clave(self) -> str:
@@ -75,6 +76,8 @@ class ConsultaJuridica:
     rut: str | None = None
     razon_social: str | None = None
     anio: int | None = None
+    corte: str | None = None
+    tribunal: str | None = None
 
     @property
     def etiqueta(self) -> str:
@@ -88,6 +91,8 @@ class ConsultaNombre:
     apellido_paterno: str = ""
     apellido_materno: str = ""
     anio: int | None = None
+    corte: str | None = None
+    tribunal: str | None = None
 
     @property
     def etiqueta(self) -> str:
@@ -156,6 +161,7 @@ def cargar_causas(ruta: str | Path) -> ConfigCausas:
             corte=c.get("corte"),
             tribunal=c.get("tribunal"),
             alias=c.get("alias"),
+            tipo_busqueda=c.get("tipo_busqueda"),
         ))
 
     for i, c in enumerate(datos.get("por_persona_juridica") or [], 1):
@@ -167,6 +173,8 @@ def cargar_causas(ruta: str | Path) -> ConfigCausas:
             rut=validar_rut(str(c["rut"])) if c.get("rut") else None,
             razon_social=c.get("razon_social"),
             anio=_entero(c.get("anio"), donde, "anio", obligatorio=False),
+            corte=c.get("corte"),
+            tribunal=c.get("tribunal"),
         ))
 
     for i, c in enumerate(datos.get("por_nombre") or [], 1):
@@ -179,6 +187,8 @@ def cargar_causas(ruta: str | Path) -> ConfigCausas:
             apellido_paterno=c.get("apellido_paterno") or "",
             apellido_materno=c.get("apellido_materno") or "",
             anio=_entero(c.get("anio"), donde, "anio", obligatorio=False),
+            corte=c.get("corte"),
+            tribunal=c.get("tribunal"),
         ))
     return cfg
 

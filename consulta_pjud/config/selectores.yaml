@@ -26,33 +26,46 @@ acceso_invitado:
   enlace_consulta_unificada: "a:has-text('Consulta Unificada'), a:has-text('Consulta causas')"
 
 consulta_unificada:
+  # Verificados contra el portal real el 02-12-2026.
   pestana_rit: "a:has-text('Búsqueda por RIT')"
   pestana_nombre: "a:has-text('Búsqueda por Nombre')"
-  pestana_juridica: "a:has-text('Persona Jurídica')"            # VERIFICAR
+  pestana_juridica: "a:has-text('Rut Persona Jurídica')"
 
   rit:
-    competencia: "#competencia"                                 # VERIFICAR
-    corte: "#conCorte"                                          # VERIFICAR
-    tribunal: "#conTribunal"                                    # VERIFICAR
-    tipo: "#conTipoCausa"                                       # VERIFICAR
-    rol: "#conRolCausa"                                         # VERIFICAR
-    anio: "#conEraCausa"                                        # VERIFICAR
-    buscar: "#btnConConsulta"                                   # VERIFICAR
+    competencia: "#competencia"
+    corte: "#conCorte"
+    tribunal: "#conTribunal"
+    # "Tipo Búsqueda": aparece solo para Corte Suprema / Corte Apelaciones
+    tipo_busqueda_suprema: "#conTipoBus"
+    tipo_busqueda_apelaciones: "#conTipoBusApe"
+    tipo: "#conTipoCausa"            # Libro/Tipo
+    rol: "#conRolCausa"
+    anio: "#conEraCausa"
+    buscar: "#btnConConsulta"
 
   nombre:
-    competencia: "#nomCompetencia"                              # VERIFICAR
-    nombres: "#nomNombre"                                       # VERIFICAR
-    apellido_paterno: "#nomApePaterno"                          # VERIFICAR
-    apellido_materno: "#nomApeMaterno"                          # VERIFICAR
-    anio: "#nomEra"                                             # VERIFICAR
-    buscar: "#btnConConsultaNom"                                # VERIFICAR
+    competencia: "#nomCompetencia"
+    corte: "#corteNom"
+    tribunal: "#nomTribunal"
+    radio_natural: "#radioPerNatural"
+    radio_juridica: "#radioPerJuridica"
+    nombres: "#nomNombre"
+    apellido_paterno: "#nomApePaterno"
+    apellido_materno: "#nomApeMaterno"
+    anio: "#nomEra"
+    # Persona jurídica por razón social (misma pestaña, opción "Persona Jurídica")
+    razon_social: "#nomNombreJur"
+    anio_juridica: "#nomEraJur"
+    buscar: "#btnConConsultaNom"
 
-  juridica:
-    competencia: "#jurCompetencia"                              # VERIFICAR
-    rut: "#jurRut"                                              # VERIFICAR
-    razon_social: "#jurNombre"                                  # VERIFICAR
-    anio: "#jurEra"                                             # VERIFICAR
-    buscar: "#btnConConsultaJur"                                # VERIFICAR
+  juridica:                          # pestaña "Búsqueda por Rut Persona Jurídica"
+    competencia: "#jurCompetencia"
+    corte: "#corteJur"
+    tribunal: "#jurTribunal"
+    rut: "#rutJur"                   # número, sin puntos ni dígito verificador
+    dv: "#dvJur"
+    anio: "#eraJur"
+    buscar: "#btnConConsultaJur"
 
   # Tabla de resultados y ficha de la causa
   tabla_resultados: "#verDetalle table, table.table"            # VERIFICAR

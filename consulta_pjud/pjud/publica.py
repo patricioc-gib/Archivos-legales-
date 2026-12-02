@@ -225,39 +225,72 @@ def _resultado(tipo: str, etiqueta: str, clave: str, filas: list[dict], detalles
 
 
 # ------------------------------------------------------------------ búsquedas
+_TIPO_BUSQUEDA_DEFECTO = {"suprema": "Recurso Corte Suprema", "apelaciones": "Recurso Corte Apelaciones"}
+
+
+def _visible(nav: Navegador, selector: str) -> bool:
+    loc = nav.pagina.locator(selector).first
+    return bool(loc.count()) and loc.is_visible()
+
+
+def _corte_y_tribunal(nav: Navegador, s: dict, corte: str | None, tribunal: str | None) -> None:
+    if corte:
+        elegir_opcion(nav, s["corte"], corte)
+    if tribunal:
+        elegir_opcion(nav, s["tribunal"], tribunal)
+
+
+def _buscar(nav: Navegador, cu: dict, selector_boton: str) -> list[dict]:
+    nav.esperar_turno()
+    _marcar_resultados_previos(nav, cu)
+    _clic(nav, selector_boton)
+    return _esperar_resultados(nav, cu)
+
+
 def consultar_por_rol(nav: Navegador, sel: dict, c: ConsultaRol, abrir_detalle: bool = True) -> dict:
     cu = sel["consulta_unificada"]
     s = cu["rit"]
     _clic(nav, cu["pestana_rit"])
     elegir_opcion(nav, s["competencia"], COMPETENCIAS[c.competencia])
-    if c.corte:
-        elegir_opcion(nav, s["corte"], c.corte)
-    if c.tribunal:
-        elegir_opcion(nav, s["tribunal"], c.tribunal)
+    if c.competencia in _TIPO_BUSQUEDA_DEFECTO:
+        tipo_bus = c.tipo_busqueda or _TIPO_BUSQUEDA_DEFECTO[c.competencia]
+        sel_tb = s.get(f"tipo_busqueda_{c.competencia}")
+        if sel_tb and _visible(nav, sel_tb):
+            elegir_opcion(nav, sel_tb, tipo_bus)
+        elif s.get("tipo_busqueda_suprema") and _visible(nav, s["tipo_busqueda_suprema"]):
+            elegir_opcion(nav, s["tipo_busqueda_suprema"], tipo_bus)
+    _corte_y_tribunal(nav, s, c.corte, c.tribunal)
     if c.tipo:
         elegir_opcion(nav, s["tipo"], c.tipo)
     _rellenar(nav, s["rol"], c.rol)
     _rellenar(nav, s["anio"], c.anio)
-    nav.esperar_turno()
-    _marcar_resultados_previos(nav, cu)
-    _clic(nav, s["buscar"])
-    filas = _esperar_resultados(nav, cu)
+    filas = _buscar(nav, cu, s["buscar"])
     detalles = _abrir_detalles(nav, cu, len(filas), filtro_rol=str(c.rol)) if (abrir_detalle and filas) else None
     return _resultado("rol", c.etiqueta, c.clave, filas, detalles)
 
 
 def consultar_persona_juridica(nav: Navegador, sel: dict, c: ConsultaJuridica, abrir_detalle: bool = False) -> dict:
+    """Con RUT usa la pestaña "Búsqueda por Rut Persona Jurídica"; solo con razón social,
+    la pestaña "Búsqueda por Nombre" con la opción "Persona Jurídica"."""
     cu = sel["consulta_unificada"]
-    s = cu["juridica"]
-    _clic(nav, cu["pestana_juridica"])
-    elegir_opcion(nav, s["competencia"], COMPETENCIAS[c.competencia])
-    _rellenar(nav, s["rut"], c.rut)
-    _rellenar(nav, s["razon_social"], c.razon_social)
-    _rellenar(nav, s["anio"], c.anio)
-    nav.esperar_turno()
-    _marcar_resultados_previos(nav, cu)
-    _clic(nav, s["buscar"])
-    filas = _esperar_resultados(nav, cu)
+    if c.rut:
+        s = cu["juridica"]
+        cuerpo, dv = c.rut.split("-")
+        _clic(nav, cu["pestana_juridica"])
+        elegir_opcion(nav, s["competencia"], COMPETENCIAS[c.competencia])
+        _corte_y_tribunal(nav, s, c.corte, c.tribunal)
+        _rellenar(nav, s["rut"], cuerpo)
+        _rellenar(nav, s["dv"], dv)
+        _rellenar(nav, s["anio"], c.anio)
+    else:
+        s = cu["nombre"]
+        _clic(nav, cu["pestana_nombre"])
+        nav.pagina.locator(s["radio_juridica"]).first.check()
+        elegir_opcion(nav, s["competencia"], COMPETENCIAS[c.competencia])
+        _corte_y_tribunal(nav, s, c.corte, c.tribunal)
+        _rellenar(nav, s["razon_social"], c.razon_social)
+        _rellenar(nav, s["anio_juridica"], c.anio)
+    filas = _buscar(nav, cu, s["buscar"])
     detalles = _abrir_detalles(nav, cu, len(filas)) if (abrir_detalle and filas) else None
     clave = f"juridica|{c.competencia}|{c.rut or sin_tildes(c.razon_social or '')}"
     return _resultado("persona_juridica", c.etiqueta, clave, filas, detalles)
@@ -267,15 +300,15 @@ def consultar_por_nombre(nav: Navegador, sel: dict, c: ConsultaNombre, abrir_det
     cu = sel["consulta_unificada"]
     s = cu["nombre"]
     _clic(nav, cu["pestana_nombre"])
+    if s.get("radio_natural") and nav.pagina.locator(s["radio_natural"]).count():
+        nav.pagina.locator(s["radio_natural"]).first.check()
     elegir_opcion(nav, s["competencia"], COMPETENCIAS[c.competencia])
+    _corte_y_tribunal(nav, s, c.corte, c.tribunal)
     _rellenar(nav, s["nombres"], c.nombres)
     _rellenar(nav, s["apellido_paterno"], c.apellido_paterno)
     _rellenar(nav, s["apellido_materno"], c.apellido_materno)
     _rellenar(nav, s["anio"], c.anio)
-    nav.esperar_turno()
-    _marcar_resultados_previos(nav, cu)
-    _clic(nav, s["buscar"])
-    filas = _esperar_resultados(nav, cu)
+    filas = _buscar(nav, cu, s["buscar"])
     detalles = _abrir_detalles(nav, cu, len(filas)) if (abrir_detalle and filas) else None
     clave = "nombre|" + "|".join(sin_tildes(x) for x in (c.competencia, c.nombres, c.apellido_paterno, c.apellido_materno))
     return _resultado("nombre", c.etiqueta, clave, filas, detalles)
