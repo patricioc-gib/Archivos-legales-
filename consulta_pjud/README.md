@@ -167,8 +167,12 @@ python -m pjud correo siempre      # un correo diario aunque no haya novedades
 python -m pjud correo novedades    # (por defecto) solo con novedades o errores
 ```
 
-La contraseña se guarda en el **Llavero de macOS** y nunca en archivos del
-proyecto. En Gmail o Google Workspace se usa una *contraseña de aplicación*,
+En macOS, la opción más simple es **«App Mail de este Mac»**: el correo
+sale desde la cuenta ya configurada en Mail, sin contraseñas. La primera vez,
+macOS pide autorizar que el script controle Mail.
+
+Con SMTP, la contraseña se guarda en el **Llavero de macOS** y nunca en
+archivos del proyecto. En Gmail o Google Workspace se usa una *contraseña de aplicación*,
 que exige tener activada la verificación en dos pasos. En Microsoft 365, el
 administrador debe habilitar «SMTP autenticado» para el buzón. Los adjuntos
 de un correo suman como máximo 15 MB.

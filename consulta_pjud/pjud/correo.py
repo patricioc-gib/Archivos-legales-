@@ -73,12 +73,92 @@ def leer_clave(usuario: str) -> str:
     raise ErrorCorreo("No se encontró la contraseña del correo. Ejecute: python -m pjud correo configurar")
 
 
+# ------------------------------------------------------------------ app Mail (macOS)
+_APPLESCRIPT_ENVIAR = """
+on run argv
+    set asunto to item 1 of argv
+    set cuerpo to item 2 of argv
+    set remitente to item 3 of argv
+    set destinos to item 4 of argv
+    tell application "Mail"
+        set m to make new outgoing message with properties {subject:asunto, content:cuerpo & return & return, visible:false}
+        if remitente is not "" then set sender of m to remitente
+        set AppleScript's text item delimiters to ","
+        set lista to text items of destinos
+        set AppleScript's text item delimiters to ""
+        repeat with d in lista
+            tell m to make new to recipient at end of to recipients with properties {address:(d as text)}
+        end repeat
+        if (count of argv) > 4 then
+            repeat with i from 5 to count of argv
+                set archivo to (POSIX file (item i of argv)) as alias
+                tell content of m to make new attachment with properties {file name:archivo} at after last paragraph
+            end repeat
+            delay 2
+        end if
+        send m
+    end tell
+end run
+"""
+
+_APPLESCRIPT_CUENTAS = """
+tell application "Mail"
+    set salida to {}
+    repeat with c in accounts
+        if enabled of c then set salida to salida & (email addresses of c)
+    end repeat
+    set AppleScript's text item delimiters to linefeed
+    return salida as text
+end tell
+"""
+
+
+def _osascript(script: str, args: list[str] | None = None, timeout: int = 120) -> str:
+    if not shutil.which("osascript"):
+        raise ErrorCorreo("La app Mail solo está disponible en macOS.")
+    r = subprocess.run(["osascript", "-", *(args or [])], input=script, capture_output=True, text=True,
+                       timeout=timeout)
+    if r.returncode != 0:
+        err = r.stderr.strip()
+        if "-1743" in err or "not allowed" in err.lower() or "no está autorizado" in err.lower():
+            raise ErrorCorreo("macOS no autorizó al script a usar Mail. Abra Configuración del Sistema → "
+                              "Privacidad y seguridad → Automatización y permita el control de «Mail».")
+        raise ErrorCorreo(f"Mail no pudo enviar el correo: {err[:300]}")
+    return r.stdout.strip()
+
+
+def cuentas_mail() -> list[str]:
+    return [l.strip() for l in _osascript(_APPLESCRIPT_CUENTAS, timeout=60).splitlines() if l.strip()]
+
+
+def enviar_con_mail(cfg: dict, asunto: str, texto: str, adjuntos: list[str]) -> None:
+    _osascript(_APPLESCRIPT_ENVIAR,
+               [asunto, texto, cfg.get("remitente") or "", ",".join(cfg["destinatarios"]), *adjuntos])
+
+
 def configurar_interactivo(destinatario_sugerido: str | None = None) -> dict:
-    print("Proveedor de correo del estudio:")
+    print("¿Cómo se envían los avisos?")
     for k, (nombre, _, _) in PROVEEDORES.items():
-        print(f"  {k}) {nombre}")
+        print(f"  {k}) {nombre} (SMTP, con contraseña de aplicación)")
     print("  3) Otro servidor SMTP")
-    op = input("Elija 1, 2 o 3: ").strip()
+    if shutil.which("osascript"):
+        print("  4) App Mail de este Mac (sin contraseña; recomendado en macOS)")
+    op = input("Elija una opción: ").strip()
+    if op == "4":
+        print("Consultando las cuentas de Mail (macOS puede pedirle autorizar el acceso; acepte)...")
+        cuentas = cuentas_mail()
+        if not cuentas:
+            raise ErrorConfiguracion("Mail no tiene cuentas activas. Agregue su cuenta en Mail → Ajustes → Cuentas.")
+        for i, c in enumerate(cuentas, 1):
+            print(f"  {i}) {c}")
+        elegida = input("Enviar desde la cuenta número [1]: ").strip() or "1"
+        remitente = cuentas[int(elegida) - 1] if elegida.isdigit() and 0 < int(elegida) <= len(cuentas) else cuentas[0]
+        sugerido = destinatario_sugerido or remitente
+        dest = input(f"Enviar los avisos a [{sugerido}]: ").strip() or sugerido
+        cfg = {"metodo": "mail", "remitente": remitente, "usuario": remitente,
+               "destinatarios": [d.strip() for d in dest.split(",") if d.strip()], "modo": "novedades"}
+        guardar_config(cfg)
+        return cfg
     if op in PROVEEDORES:
         _, servidor, puerto = PROVEEDORES[op]
     else:
@@ -202,6 +282,15 @@ def enviar(cfg: dict, asunto: str, texto: str, cuerpo_html: str | None = None,
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain=cfg["remitente"].split("@")[-1])
     msg.set_content(texto)
+    if cfg.get("metodo") == "mail":
+        permitidos, total = [], 0
+        for ruta in adjuntos or []:
+            tam = os.path.getsize(ruta) if os.path.exists(ruta) else 0
+            if tam and total + tam <= MAX_ADJUNTOS_MB * 1024 * 1024:
+                permitidos.append(os.path.abspath(ruta))
+                total += tam
+        enviar_con_mail(cfg, asunto, texto, permitidos)
+        return
     if cuerpo_html:
         msg.add_alternative(cuerpo_html, subtype="html")
     total = 0

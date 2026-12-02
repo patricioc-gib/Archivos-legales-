@@ -80,3 +80,18 @@ def test_mensaje_incluye_adjunto_pdf(monkeypatch, tmp_path):
     correo.enviar(cfg, "asunto", "texto", "<p>h</p>", [str(pdf)])
     partes = [p for p in capturado["m"].iter_attachments()]
     assert len(partes) == 1 and partes[0].get_filename() == "doc.pdf" and partes[0].get_content_type() == "application/pdf"
+
+
+def test_metodo_mail_usa_applescript(monkeypatch, tmp_path):
+    pdf = tmp_path / "res.pdf"
+    pdf.write_bytes(b"%PDF-1.4 x")
+    llamadas = []
+    monkeypatch.setattr(correo, "_osascript", lambda script, args=None, timeout=120: llamadas.append((script, args)) or "")
+    monkeypatch.setattr(correo.smtplib, "SMTP", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no SMTP")))
+    cfg = {"metodo": "mail", "remitente": "a@b.cl", "usuario": "a@b.cl", "destinatarios": ["a@b.cl", "c@d.cl"]}
+    correo.enviar(cfg, "Asunto «PJUD»", "Descripción: Ordena notificar", "<p>x</p>", [str(pdf)])
+    script, args = llamadas[0]
+    assert "outgoing message" in script and "send m" in script
+    # los datos van como argumentos, nunca interpolados en el AppleScript
+    assert args[:4] == ["Asunto «PJUD»", "Descripción: Ordena notificar", "a@b.cl", "a@b.cl,c@d.cl"]
+    assert args[4] == str(pdf.resolve()) and "Ordena" not in script
