@@ -147,7 +147,31 @@ En `salidas/` se generan estos archivos:
 Códigos de salida: `0` sin novedades · `3` hay novedades · `1` error de
 configuración · `2` sesión expirada · `4` bloqueo del servidor · `5` el
 portal no está entregando la Consulta Unificada (falla del PJUD; reintente
-más tarde) · `6` no se pudo contactar la app «Causas PJUD».
+más tarde) · `6` no se pudo contactar la app «Causas PJUD» · `7` falló el correo de
+prueba.
+
+### Aviso por correo (uno por causa)
+
+Después de cada consulta, el script envía **un correo por cada causa** que
+tenga movimientos nuevos o un error. Cada movimiento aparece con su fecha,
+trámite, **descripción**, etapa, folio y foja, y **con el documento
+adjunto** (normalmente la resolución en PDF) cuando el portal lo ofrece.
+Solo se descargan los documentos de los movimientos nuevos, y se guardan
+también en `salidas/documentos/<causa>/`. Si el portal no está disponible,
+llega un único aviso general.
+
+```bash
+python -m pjud correo configurar   # proveedor, usuario y destinatarios; envía un correo de prueba
+python -m pjud correo prueba       # reenvía el correo de prueba
+python -m pjud correo siempre      # un correo diario aunque no haya novedades
+python -m pjud correo novedades    # (por defecto) solo con novedades o errores
+```
+
+La contraseña se guarda en el **Llavero de macOS** y nunca en archivos del
+proyecto. En Gmail o Google Workspace se usa una *contraseña de aplicación*,
+que exige tener activada la verificación en dos pasos. En Microsoft 365, el
+administrador debe habilitar «SMTP autenticado» para el buzón. Los adjuntos
+de un correo suman como máximo 15 MB.
 
 ## 4. Ejecución programada
 

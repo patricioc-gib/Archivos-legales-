@@ -1,6 +1,7 @@
 """Interfaz de línea de comandos.
 
     python -m pjud conectar                       # vincula con la app (pregunta URL y token)
+    python -m pjud correo configurar              # aviso por correo (uno por causa con novedades)
     python -m pjud plantilla                      # crea config/causas.xlsx
     python -m pjud revisar                        # valida las causas sin conectarse
     python -m pjud publica  [--config config/causas.xlsx] [--oculto]
@@ -26,7 +27,7 @@ from .navegador import BloqueoServidor, Navegador, navegador
 log = logging.getLogger("pjud")
 
 
-def _salidas(resultados: list[dict], carpeta: Path, prefijo: str) -> int:
+def _salidas(resultados: list[dict], carpeta: Path, prefijo: str, avisar_correo: bool = True) -> int:
     hist = Historial(carpeta / "historial.sqlite3")
     try:
         novedades = hist.procesar(resultados)
@@ -38,6 +39,10 @@ def _salidas(resultados: list[dict], carpeta: Path, prefijo: str) -> int:
     print(f"\nNovedades: {len(novedades)}")
     for r in (rmd, rj, rc, rm):
         print(f"  {r}")
+    if avisar_correo:
+        from .correo import avisar
+        for linea in avisar(novedades, resultados):
+            print(linea)
     # Código de salida 3 si hay novedades: útil para encadenar avisos desde cron o el Programador de tareas
     return 3 if novedades else 0
 
@@ -73,9 +78,18 @@ def cmd_publica(a) -> int:
         print("No hay causas activas para consultar.")
         return 1
     inicio = datetime.now()
-    with navegador(visible=not a.oculto, pausa_seg=cfg.opciones.pausa_entre_consultas_seg,
-                   lento_ms=a.lento) as nav:
-        resultados = ejecutar_lote(nav, sel, cfg)
+    hist = Historial(RAIZ / cfg.opciones.carpeta_salida / "historial.sqlite3")  # para descargar solo lo nuevo
+    try:
+        with navegador(visible=not a.oculto, pausa_seg=cfg.opciones.pausa_entre_consultas_seg,
+                       lento_ms=a.lento) as nav:
+            resultados = ejecutar_lote(nav, sel, cfg, historial=hist)
+    except Exception as e:  # noqa: BLE001 - portal caído o bloqueo: se avisa por correo y se propaga
+        from .correo import avisar
+        for linea in avisar([], [], error_general=str(e)):
+            print(linea)
+        raise
+    finally:
+        hist.cerrar()
     codigo = _salidas(resultados, RAIZ / cfg.opciones.carpeta_salida, "publica")
     if usa_app:
         from .app import ErrorApp, enviar_resultados
@@ -207,6 +221,36 @@ def cmd_revisar(a) -> int:
     return 0
 
 
+def cmd_correo(a) -> int:
+    from .correo import ErrorCorreo, cargar_config, componer, configurar_interactivo, enviar, guardar_config
+
+    if a.accion == "configurar":
+        cfg = configurar_interactivo()
+        print(f"Configuración guardada. Enviando un correo de prueba a {', '.join(cfg['destinatarios'])}...")
+    else:
+        cfg = cargar_config()
+        if not cfg:
+            print("Primero ejecute: python -m pjud correo configurar")
+            return 1
+    if a.accion in ("configurar", "prueba"):
+        ejemplo = [{"consulta": "Causa de ejemplo · C-1234-2025 (1º Juzgado Civil de Santiago)", "tipo": "Movimiento nuevo",
+                    "datos": {"Folio": "2", "Trámite": "Resolución", "Desc. Trámite": "Ordena notificar (EJEMPLO)",
+                              "Fec. Trámite": "15/03/2025"}}]
+        asunto, texto, cuerpo = componer(ejemplo, [], causa=ejemplo[0]["consulta"])
+        try:
+            enviar(cfg, "[PRUEBA] " + asunto, texto, cuerpo)
+        except ErrorCorreo as e:
+            print(f"No se pudo enviar: {e}")
+            return 7
+        print("Correo de prueba enviado. Revise su bandeja de entrada (y la carpeta de spam).")
+    elif a.accion in ("siempre", "novedades"):
+        cfg["modo"] = a.accion
+        guardar_config(cfg)
+        print("Se enviará correo " + ("cada día, aunque no haya novedades." if a.accion == "siempre"
+                                       else "solo cuando haya novedades o errores (uno por causa)."))
+    return 0
+
+
 def cmd_logout(_a) -> int:
     print("Sesión local eliminada." if Navegador.borrar_sesion() else "No había sesión guardada.")
     return 0
@@ -257,6 +301,12 @@ def construir_parser() -> argparse.ArgumentParser:
     sk.add_argument("--url", default=None, help="URL base (la muestra la app); si se omite, se pregunta")
     sk.add_argument("--token", default=None, help="token generado en la app; si se omite, se pregunta sin mostrarlo")
     sk.set_defaults(func=cmd_conectar)
+
+    se = sub.add_parser("correo", help="Aviso por correo de los movimientos nuevos (uno por causa)")
+    se.add_argument("accion", choices=["configurar", "prueba", "novedades", "siempre"],
+                    help="configurar: servidor, usuario y contraseña (Llavero); prueba: envía un ejemplo; "
+                         "novedades/siempre: cuándo enviar")
+    se.set_defaults(func=cmd_correo)
 
     so = sub.add_parser("logout", help="Elimina la sesión guardada en este equipo")
     so.set_defaults(func=cmd_logout)
