@@ -56,6 +56,7 @@ class ConsultaRol:
     corte: str | None = None
     tribunal: str | None = None
     alias: str | None = None
+    tipo_busqueda: str | None = None  # Corte Suprema / Apelaciones: "Recurso ..." o "Expediente de 1ª Instancia"
 
     @property
     def clave(self) -> str:
@@ -75,6 +76,8 @@ class ConsultaJuridica:
     rut: str | None = None
     razon_social: str | None = None
     anio: int | None = None
+    corte: str | None = None
+    tribunal: str | None = None
 
     @property
     def etiqueta(self) -> str:
@@ -88,6 +91,8 @@ class ConsultaNombre:
     apellido_paterno: str = ""
     apellido_materno: str = ""
     anio: int | None = None
+    corte: str | None = None
+    tribunal: str | None = None
 
     @property
     def etiqueta(self) -> str:
@@ -127,11 +132,32 @@ def _entero(valor: Any, donde: str, campo: str, obligatorio: bool = True) -> int
         raise ErrorConfiguracion(f"{donde}: '{campo}' debe ser numérico (recibido {valor!r})") from e
 
 
+def ruta_causas_por_defecto() -> Path:
+    """La planilla Excel tiene preferencia; si no existe, se usa el YAML."""
+    planilla = RAIZ / "config" / "causas.xlsx"
+    return planilla if planilla.exists() else RAIZ / "config" / "causas.yaml"
+
+
 def cargar_causas(ruta: str | Path) -> ConfigCausas:
     ruta = Path(ruta)
     if not ruta.exists():
-        raise ErrorConfiguracion(f"No existe {ruta}. Copie config/causas.ejemplo.yaml como config/causas.yaml y edítelo.")
-    datos = yaml.safe_load(ruta.read_text(encoding="utf-8")) or {}
+        raise ErrorConfiguracion(
+            f"No existe {ruta}. Cree la planilla con 'python -m pjud plantilla' "
+            "(o copie config/causas.ejemplo.yaml como config/causas.yaml).")
+    if ruta.suffix.lower() in (".xlsx", ".xlsm"):
+        from .planilla import leer_planilla
+        datos = leer_planilla(ruta)
+        # Las opciones generales siguen viniendo del YAML, si existe
+        yaml_opciones = ruta.with_name("causas.yaml")
+        if yaml_opciones.exists():
+            datos["opciones"] = (yaml.safe_load(yaml_opciones.read_text(encoding="utf-8")) or {}).get("opciones")
+    else:
+        datos = yaml.safe_load(ruta.read_text(encoding="utf-8")) or {}
+    return configurar(datos)
+
+
+def configurar(datos: dict) -> ConfigCausas:
+    """Valida los datos (vengan del YAML o de la planilla) y arma la configuración."""
     cfg = ConfigCausas()
 
     op = datos.get("opciones") or {}
@@ -142,7 +168,7 @@ def cargar_causas(ruta: str | Path) -> ConfigCausas:
     )
 
     for i, c in enumerate(datos.get("por_rol") or [], 1):
-        donde = f"por_rol #{i}"
+        donde = c.get("_origen") or f"por_rol #{i}"
         comp = _competencia(c.get("competencia"), donde)
         if comp != "suprema" and not c.get("corte"):
             raise ErrorConfiguracion(f"{donde}: indique 'corte' (jurisdicción de la Corte de Apelaciones)")
@@ -156,10 +182,11 @@ def cargar_causas(ruta: str | Path) -> ConfigCausas:
             corte=c.get("corte"),
             tribunal=c.get("tribunal"),
             alias=c.get("alias"),
+            tipo_busqueda=c.get("tipo_busqueda"),
         ))
 
     for i, c in enumerate(datos.get("por_persona_juridica") or [], 1):
-        donde = f"por_persona_juridica #{i}"
+        donde = c.get("_origen") or f"por_persona_juridica #{i}"
         if not c.get("rut") and not c.get("razon_social"):
             raise ErrorConfiguracion(f"{donde}: indique 'rut' o 'razon_social'")
         cfg.por_persona_juridica.append(ConsultaJuridica(
@@ -167,10 +194,12 @@ def cargar_causas(ruta: str | Path) -> ConfigCausas:
             rut=validar_rut(str(c["rut"])) if c.get("rut") else None,
             razon_social=c.get("razon_social"),
             anio=_entero(c.get("anio"), donde, "anio", obligatorio=False),
+            corte=c.get("corte"),
+            tribunal=c.get("tribunal"),
         ))
 
     for i, c in enumerate(datos.get("por_nombre") or [], 1):
-        donde = f"por_nombre #{i}"
+        donde = c.get("_origen") or f"por_nombre #{i}"
         if not c.get("apellido_paterno"):
             raise ErrorConfiguracion(f"{donde}: 'apellido_paterno' es obligatorio")
         cfg.por_nombre.append(ConsultaNombre(
@@ -179,6 +208,8 @@ def cargar_causas(ruta: str | Path) -> ConfigCausas:
             apellido_paterno=c.get("apellido_paterno") or "",
             apellido_materno=c.get("apellido_materno") or "",
             anio=_entero(c.get("anio"), donde, "anio", obligatorio=False),
+            corte=c.get("corte"),
+            tribunal=c.get("tribunal"),
         ))
     return cfg
 

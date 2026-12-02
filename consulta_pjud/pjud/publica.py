@@ -18,6 +18,10 @@ class ElementoNoEncontrado(RuntimeError):
     pass
 
 
+class PortalNoDisponible(RuntimeError):
+    """El portal responde, pero no entrega la Consulta Unificada (falla del servidor del PJUD)."""
+
+
 # ------------------------------------------------------------------ utilidades
 def elegir_opcion(nav: Navegador, selector: str, texto: str, espera_ms: int = 15_000) -> str:
     """Elige en un <select> la opción cuyo texto contiene `texto` (sin tildes ni mayúsculas).
@@ -67,6 +71,30 @@ def _clic(nav: Navegador, selector: str) -> None:
 
 
 # ------------------------------------------------------------------ navegación
+def cerrar_avisos(nav: Navegador, sel: dict) -> list[str]:
+    """Cierra los avisos emergentes de la portada y devuelve su texto (se registra en el log)."""
+    selector = sel["acceso_invitado"].get("cerrar_avisos")
+    textos: list[str] = []
+    if not selector:
+        return textos
+    pagina = nav.pagina
+    pagina.wait_for_timeout(1_500)  # los avisos aparecen con una animación
+    for _ in range(5):
+        boton = pagina.locator(selector).first
+        if not boton.count():
+            break
+        try:
+            modal = boton.locator("xpath=ancestor::div[contains(@class,'modal')][1]")
+            textos.append(" ".join(modal.inner_text(timeout=2_000).split())[:500])
+        except Exception:  # noqa: BLE001
+            pass
+        boton.click()
+        pagina.wait_for_timeout(800)
+    for t in textos:
+        log.info("Aviso del portal: %s", t)
+    return textos
+
+
 def abrir_consulta_unificada(nav: Navegador, sel: dict) -> None:
     pagina = nav.pagina
     pagina.goto(sel["urls"]["inicio"], wait_until="domcontentloaded")
@@ -75,19 +103,42 @@ def abrir_consulta_unificada(nav: Navegador, sel: dict) -> None:
     pestana = pagina.locator(cu["pestana_rit"]).first
     if pestana.count() and pestana.is_visible():
         return  # ya estamos en la consulta
-    _clic(nav, sel["acceso_invitado"]["boton_consulta_causas"])
-    pagina.wait_for_load_state("domcontentloaded")
-    nav.verificar_bloqueo()
+    # El formulario se carga por AJAX desde consultaUnificada.php; se vigila su respuesta
+    # para distinguir una falla del portal de un selector desactualizado.
+    errores_formulario: list[int] = []
+
+    def _vigilar(respuesta) -> None:
+        if "consultaUnificada" in respuesta.url and respuesta.status >= 400:
+            errores_formulario.append(respuesta.status)
+
+    pagina.on("response", _vigilar)
     try:
-        pagina.locator(cu["pestana_rit"]).first.wait_for(timeout=15_000)
-    except PWTimeout:
+        cerrar_avisos(nav, sel)
+        _clic(nav, sel["acceso_invitado"]["boton_consulta_causas"])
+        pagina.wait_for_load_state("domcontentloaded")
+        nav.verificar_bloqueo()
+        try:
+            pagina.locator(cu["pestana_rit"]).first.wait_for(timeout=15_000)
+            return
+        except PWTimeout:
+            nav.verificar_bloqueo()  # el rechazo del WAF llega tras una redirección
         enlace = pagina.locator(sel["acceso_invitado"]["enlace_consulta_unificada"])
         if enlace.count():
-            enlace.first.click()
-            pagina.locator(cu["pestana_rit"]).first.wait_for(timeout=20_000)
-        else:
-            nav.diagnosticar("consulta_unificada_no_abre")
-            raise ElementoNoEncontrado("No se pudo abrir la Consulta Unificada. Revise diagnostico/.")
+            enlace.first.click()  # "Consulta Unificada" del menú lateral
+            try:
+                pagina.locator(cu["pestana_rit"]).first.wait_for(timeout=20_000)
+                return
+            except PWTimeout:
+                pass
+        nav.diagnosticar("consulta_unificada_no_abre")
+        if errores_formulario:
+            raise PortalNoDisponible(
+                f"El portal del Poder Judicial no está entregando la Consulta Unificada "
+                f"(respuesta {errores_formulario[-1]} del servidor). Es una falla del portal, no del script: "
+                "reintente más tarde.")
+        raise ElementoNoEncontrado("No se pudo abrir la Consulta Unificada. Revise diagnostico/.")
+    finally:
+        pagina.remove_listener("response", _vigilar)
 
 
 _JS_MARCAR_VIEJOS = """([selTabla, vacio]) => {
@@ -199,39 +250,72 @@ def _resultado(tipo: str, etiqueta: str, clave: str, filas: list[dict], detalles
 
 
 # ------------------------------------------------------------------ búsquedas
+_TIPO_BUSQUEDA_DEFECTO = {"suprema": "Recurso Corte Suprema", "apelaciones": "Recurso Corte Apelaciones"}
+
+
+def _visible(nav: Navegador, selector: str) -> bool:
+    loc = nav.pagina.locator(selector).first
+    return bool(loc.count()) and loc.is_visible()
+
+
+def _corte_y_tribunal(nav: Navegador, s: dict, corte: str | None, tribunal: str | None) -> None:
+    if corte:
+        elegir_opcion(nav, s["corte"], corte)
+    if tribunal:
+        elegir_opcion(nav, s["tribunal"], tribunal)
+
+
+def _buscar(nav: Navegador, cu: dict, selector_boton: str) -> list[dict]:
+    nav.esperar_turno()
+    _marcar_resultados_previos(nav, cu)
+    _clic(nav, selector_boton)
+    return _esperar_resultados(nav, cu)
+
+
 def consultar_por_rol(nav: Navegador, sel: dict, c: ConsultaRol, abrir_detalle: bool = True) -> dict:
     cu = sel["consulta_unificada"]
     s = cu["rit"]
     _clic(nav, cu["pestana_rit"])
     elegir_opcion(nav, s["competencia"], COMPETENCIAS[c.competencia])
-    if c.corte:
-        elegir_opcion(nav, s["corte"], c.corte)
-    if c.tribunal:
-        elegir_opcion(nav, s["tribunal"], c.tribunal)
+    if c.competencia in _TIPO_BUSQUEDA_DEFECTO:
+        tipo_bus = c.tipo_busqueda or _TIPO_BUSQUEDA_DEFECTO[c.competencia]
+        sel_tb = s.get(f"tipo_busqueda_{c.competencia}")
+        if sel_tb and _visible(nav, sel_tb):
+            elegir_opcion(nav, sel_tb, tipo_bus)
+        elif s.get("tipo_busqueda_suprema") and _visible(nav, s["tipo_busqueda_suprema"]):
+            elegir_opcion(nav, s["tipo_busqueda_suprema"], tipo_bus)
+    _corte_y_tribunal(nav, s, c.corte, c.tribunal)
     if c.tipo:
         elegir_opcion(nav, s["tipo"], c.tipo)
     _rellenar(nav, s["rol"], c.rol)
     _rellenar(nav, s["anio"], c.anio)
-    nav.esperar_turno()
-    _marcar_resultados_previos(nav, cu)
-    _clic(nav, s["buscar"])
-    filas = _esperar_resultados(nav, cu)
+    filas = _buscar(nav, cu, s["buscar"])
     detalles = _abrir_detalles(nav, cu, len(filas), filtro_rol=str(c.rol)) if (abrir_detalle and filas) else None
     return _resultado("rol", c.etiqueta, c.clave, filas, detalles)
 
 
 def consultar_persona_juridica(nav: Navegador, sel: dict, c: ConsultaJuridica, abrir_detalle: bool = False) -> dict:
+    """Con RUT usa la pestaña "Búsqueda por Rut Persona Jurídica"; solo con razón social,
+    la pestaña "Búsqueda por Nombre" con la opción "Persona Jurídica"."""
     cu = sel["consulta_unificada"]
-    s = cu["juridica"]
-    _clic(nav, cu["pestana_juridica"])
-    elegir_opcion(nav, s["competencia"], COMPETENCIAS[c.competencia])
-    _rellenar(nav, s["rut"], c.rut)
-    _rellenar(nav, s["razon_social"], c.razon_social)
-    _rellenar(nav, s["anio"], c.anio)
-    nav.esperar_turno()
-    _marcar_resultados_previos(nav, cu)
-    _clic(nav, s["buscar"])
-    filas = _esperar_resultados(nav, cu)
+    if c.rut:
+        s = cu["juridica"]
+        cuerpo, dv = c.rut.split("-")
+        _clic(nav, cu["pestana_juridica"])
+        elegir_opcion(nav, s["competencia"], COMPETENCIAS[c.competencia])
+        _corte_y_tribunal(nav, s, c.corte, c.tribunal)
+        _rellenar(nav, s["rut"], cuerpo)
+        _rellenar(nav, s["dv"], dv)
+        _rellenar(nav, s["anio"], c.anio)
+    else:
+        s = cu["nombre"]
+        _clic(nav, cu["pestana_nombre"])
+        nav.pagina.locator(s["radio_juridica"]).first.check()
+        elegir_opcion(nav, s["competencia"], COMPETENCIAS[c.competencia])
+        _corte_y_tribunal(nav, s, c.corte, c.tribunal)
+        _rellenar(nav, s["razon_social"], c.razon_social)
+        _rellenar(nav, s["anio_juridica"], c.anio)
+    filas = _buscar(nav, cu, s["buscar"])
     detalles = _abrir_detalles(nav, cu, len(filas)) if (abrir_detalle and filas) else None
     clave = f"juridica|{c.competencia}|{c.rut or sin_tildes(c.razon_social or '')}"
     return _resultado("persona_juridica", c.etiqueta, clave, filas, detalles)
@@ -241,15 +325,15 @@ def consultar_por_nombre(nav: Navegador, sel: dict, c: ConsultaNombre, abrir_det
     cu = sel["consulta_unificada"]
     s = cu["nombre"]
     _clic(nav, cu["pestana_nombre"])
+    if s.get("radio_natural") and nav.pagina.locator(s["radio_natural"]).count():
+        nav.pagina.locator(s["radio_natural"]).first.check()
     elegir_opcion(nav, s["competencia"], COMPETENCIAS[c.competencia])
+    _corte_y_tribunal(nav, s, c.corte, c.tribunal)
     _rellenar(nav, s["nombres"], c.nombres)
     _rellenar(nav, s["apellido_paterno"], c.apellido_paterno)
     _rellenar(nav, s["apellido_materno"], c.apellido_materno)
     _rellenar(nav, s["anio"], c.anio)
-    nav.esperar_turno()
-    _marcar_resultados_previos(nav, cu)
-    _clic(nav, s["buscar"])
-    filas = _esperar_resultados(nav, cu)
+    filas = _buscar(nav, cu, s["buscar"])
     detalles = _abrir_detalles(nav, cu, len(filas)) if (abrir_detalle and filas) else None
     clave = "nombre|" + "|".join(sin_tildes(x) for x in (c.competencia, c.nombres, c.apellido_paterno, c.apellido_materno))
     return _resultado("nombre", c.etiqueta, clave, filas, detalles)

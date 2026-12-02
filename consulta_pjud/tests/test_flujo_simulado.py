@@ -72,3 +72,25 @@ def test_busquedas_sucesivas_no_leen_resultados_anteriores(nav_sim):
     assert r["n_resultados"] == 2
     vacia = ConsultaRol(competencia="civil", corte="Santiago", tribunal="2º Juzgado Civil", tipo="C", rol=1, anio=2025)
     assert consultar_por_rol(nav, sel, vacia, abrir_detalle=False)["n_resultados"] == 0
+
+
+def test_falla_del_portal_se_informa_como_no_disponible():
+    """Si el portal responde 404 al cargar el formulario, se informa PortalNoDisponible.
+    La página se sirve por http (interceptado) porque Chromium en macOS bloquea fetch desde file://."""
+    from pjud.publica import PortalNoDisponible, abrir_consulta_unificada
+    portada = ("<!doctype html><meta charset='utf-8'>"
+               "<button onclick=\"fetch('consultaUnificada.php').catch(()=>{})\">Consulta causas</button>"
+               "<a href='#' onclick=\"fetch('consultaUnificada.php').catch(()=>{})\">Consulta Unificada</a>")
+    sel = cargar_selectores()
+    sel["urls"]["inicio"] = "http://portal.prueba/index.html"
+
+    def servir(ruta):
+        if ruta.request.url.endswith("consultaUnificada.php"):
+            ruta.fulfill(status=404, body="no")
+        else:
+            ruta.fulfill(status=200, content_type="text/html; charset=utf-8", body=portada)
+
+    with navegador(visible=False, pausa_seg=0.1, ejecutable=EJECUTABLE) as nav:
+        nav.pagina.route("http://portal.prueba/**", servir)
+        with pytest.raises(PortalNoDisponible, match="404"):
+            abrir_consulta_unificada(nav, sel)

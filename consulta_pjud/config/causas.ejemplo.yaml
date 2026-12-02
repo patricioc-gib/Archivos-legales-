@@ -35,11 +35,18 @@ por_rol:
     rol: 9999
     anio: 2025
 
-# 2) Búsqueda por persona jurídica (RUT y/o razón social)
+# 2) Búsqueda por persona jurídica
+#    - Con "rut": pestaña "Búsqueda por Rut Persona Jurídica" (búsqueda exacta, recomendada).
+#    - Solo con "razon_social": pestaña "Búsqueda por Nombre", opción "Persona Jurídica".
+#    "corte" y "tribunal" son opcionales y acotan la búsqueda.
 por_persona_juridica:
   - competencia: civil
     rut: "76.123.456-0"
+    anio: 2025
+
+  - competencia: laboral
     razon_social: "Constructora Ejemplo SpA"
+    corte: "C.A. de Santiago"
     anio: 2025
 
 # 3) Búsqueda por nombre de persona natural
