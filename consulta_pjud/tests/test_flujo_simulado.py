@@ -94,3 +94,27 @@ def test_falla_del_portal_se_informa_como_no_disponible():
         nav.pagina.route("http://portal.prueba/**", servir)
         with pytest.raises(PortalNoDisponible, match="404"):
             abrir_consulta_unificada(nav, sel)
+
+
+def test_descarga_solo_documentos_de_movimientos_nuevos(nav_sim, tmp_path, monkeypatch):
+    from pathlib import Path
+
+    import pjud.config as config
+    from pjud.historial import Historial
+    monkeypatch.setattr(config, "RAIZ", tmp_path)
+    nav, sel = nav_sim
+    c = ConsultaRol(competencia="civil", corte="Santiago", tribunal="1º Juzgado Civil de Santiago",
+                    tipo="C", rol=1234, anio=2025, alias="ACME")
+    hist = Historial(tmp_path / "h.sqlite3")
+    r1 = consultar_por_rol(nav, sel, c, abrir_detalle=True, historial=hist)
+    assert "archivos" not in r1["resultados"][0]["detalle"]  # línea base: nada se descarga
+    assert hist.procesar([r1]) == []
+    nav.pagina.evaluate("window.movExtra = true")  # aparece el folio 3
+    r2 = consultar_por_rol(nav, sel, c, abrir_detalle=True, historial=hist)
+    archivos = r2["resultados"][0]["detalle"]["archivos"]
+    assert len(archivos) == 1
+    ruta = Path(next(iter(archivos.values())))
+    assert ruta.read_bytes().startswith(b"%PDF") and "folio3" in ruta.name
+    nov = hist.procesar([r2])
+    assert len(nov) == 1 and nov[0]["datos"]["Desc. Trámite"] == "Cita a audiencia" and nov[0]["archivo"] == str(ruta)
+    hist.cerrar()

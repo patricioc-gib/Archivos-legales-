@@ -194,7 +194,92 @@ def _esperar_resultados(nav: Navegador, cu: dict) -> list[dict]:
     return filas
 
 
-def _abrir_detalles(nav: Navegador, cu: dict, n_filas: int, filtro_rol: str | None = None) -> list[dict | None]:
+CARPETA_DOCUMENTOS = "documentos"
+_SELECTOR_DOC = ("a[href*='.pdf'], a[href*='docu'], a[onclick*='docu'], a:has(i[class*='pdf']), "
+                 "a:has(img), form button, form input[type='submit'], form input[type='image'], a[href]")
+
+
+def _nombre_seguro(texto: str, largo: int = 60) -> str:
+    import re
+    return re.sub(r"[^\w.-]+", "_", texto, flags=re.UNICODE).strip("_")[:largo] or "documento"
+
+
+def _descargar_documento(nav: Navegador, fila_dom, destino_dir, base: str):
+    """Descarga el documento de una fila del historial. Devuelve la ruta o None.
+    Acepta las dos formas del portal: descarga directa o apertura en una pestaña nueva."""
+    from pathlib import Path
+    enlace = fila_dom.locator(_SELECTOR_DOC).first
+    if not enlace.count():
+        return None
+    Path(destino_dir).mkdir(parents=True, exist_ok=True)
+    contexto = nav.contexto
+    paginas_antes = set(contexto.pages)
+    try:
+        with nav.pagina.expect_download(timeout=20_000) as info:
+            enlace.click()
+        descarga = info.value
+        nombre = _nombre_seguro(descarga.suggested_filename or "documento.pdf", 80)
+        ruta = Path(destino_dir) / f"{base}_{nombre}"
+        descarga.save_as(str(ruta))
+        return str(ruta)
+    except PWTimeout:
+        nuevas = [p for p in contexto.pages if p not in paginas_antes]
+        for pestana in nuevas:
+            try:
+                pestana.wait_for_load_state("load", timeout=15_000)
+                resp = contexto.request.get(pestana.url, timeout=30_000)
+                tipo = resp.headers.get("content-type", "")
+                if resp.ok and ("pdf" in tipo or resp.body()[:4] == b"%PDF"):
+                    ruta = Path(destino_dir) / f"{base}.pdf"
+                    ruta.write_bytes(resp.body())
+                    return str(ruta)
+            except Exception:  # noqa: BLE001
+                pass
+            finally:
+                pestana.close()
+    except Exception as e:  # noqa: BLE001
+        log.warning("No se pudo descargar el documento (%s): %s", base, e)
+    return None
+
+
+def _documentos_nuevos(nav: Navegador, modal, historia: list[dict], es_nuevo, etiqueta: str) -> dict:
+    """Descarga los documentos de los movimientos nuevos. Devuelve {huella_movimiento: ruta}."""
+    from .config import RAIZ
+    from .historial import _huella
+    if not es_nuevo or not historia:
+        return {}
+    tabla = None
+    for t in modal.locator("table").all():
+        if "trámite" in t.inner_text().lower() or "tramite" in t.inner_text().lower():
+            tabla = t
+            break
+    if tabla is None:
+        return {}
+    filas_dom = tabla.locator("tbody tr")
+    archivos = {}
+    carpeta = RAIZ / "salidas" / CARPETA_DOCUMENTOS / _nombre_seguro(etiqueta)
+    for mov in historia:
+        limpio = {k: v for k, v in mov.items() if not k.startswith("_")}
+        if not es_nuevo(limpio):
+            continue
+        folio = next((v for k, v in limpio.items() if k.lower().startswith("folio")), "")
+        fecha = next((v for k, v in limpio.items() if k.lower().startswith("fec")), "")
+        # la fila del DOM se busca por su contenido (folio y fecha), no por posición
+        candidata = filas_dom.filter(has_text=str(fecha)) if fecha else filas_dom
+        if folio:
+            candidata = candidata.filter(has_text=str(folio))
+        if not candidata.count():
+            continue
+        base = _nombre_seguro(f"{str(fecha).replace('/', '-')}_folio{folio}")
+        ruta = _descargar_documento(nav, candidata.first, carpeta, base)
+        if ruta:
+            archivos[_huella(limpio)] = ruta
+            log.info("    Documento descargado: %s", ruta)
+    return archivos
+
+
+def _abrir_detalles(nav: Navegador, cu: dict, n_filas: int, filtro_rol: str | None = None,
+                    es_nuevo=None, etiqueta: str = "causa") -> list[dict | None]:
     """Abre la ficha de cada fila de resultados y extrae cabecera e historial."""
     pagina = nav.pagina
     detalles: list[dict | None] = []
@@ -217,10 +302,15 @@ def _abrir_detalles(nav: Navegador, cu: dict, n_filas: int, filtro_rol: str | No
             nav.verificar_bloqueo()
             html = modal.evaluate("m => m.outerHTML")
             texto = modal.inner_text()
-            detalles.append({
-                "cabecera": extraer_cabecera(texto),
-                "tablas": clasificar_tablas_detalle(extraer_tablas(html)),
-            })
+            tablas = clasificar_tablas_detalle(extraer_tablas(html))
+            detalle = {"cabecera": extraer_cabecera(texto), "tablas": tablas}
+            try:
+                archivos = _documentos_nuevos(nav, modal, tablas.get("historia", []), es_nuevo, etiqueta)
+                if archivos:
+                    detalle["archivos"] = archivos
+            except Exception as e:  # noqa: BLE001 - un documento no debe frustrar la consulta
+                log.warning("    No se pudieron descargar documentos: %s", e)
+            detalles.append(detalle)
         except PWTimeout:
             nav.diagnosticar(f"detalle_fila_{i + 1}")
             detalles.append({"error": "La ficha no abrió dentro del plazo"})
@@ -272,7 +362,8 @@ def _buscar(nav: Navegador, cu: dict, selector_boton: str) -> list[dict]:
     return _esperar_resultados(nav, cu)
 
 
-def consultar_por_rol(nav: Navegador, sel: dict, c: ConsultaRol, abrir_detalle: bool = True) -> dict:
+def consultar_por_rol(nav: Navegador, sel: dict, c: ConsultaRol, abrir_detalle: bool = True,
+                      historial=None) -> dict:
     cu = sel["consulta_unificada"]
     s = cu["rit"]
     _clic(nav, cu["pestana_rit"])
@@ -290,7 +381,9 @@ def consultar_por_rol(nav: Navegador, sel: dict, c: ConsultaRol, abrir_detalle: 
     _rellenar(nav, s["rol"], c.rol)
     _rellenar(nav, s["anio"], c.anio)
     filas = _buscar(nav, cu, s["buscar"])
-    detalles = _abrir_detalles(nav, cu, len(filas), filtro_rol=str(c.rol)) if (abrir_detalle and filas) else None
+    es_nuevo = (lambda mov: historial.es_nuevo(c.clave, mov)) if historial else None
+    detalles = (_abrir_detalles(nav, cu, len(filas), filtro_rol=str(c.rol), es_nuevo=es_nuevo, etiqueta=c.etiqueta)
+                if (abrir_detalle and filas) else None)
     return _resultado("rol", c.etiqueta, c.clave, filas, detalles)
 
 
@@ -339,7 +432,7 @@ def consultar_por_nombre(nav: Navegador, sel: dict, c: ConsultaNombre, abrir_det
     return _resultado("nombre", c.etiqueta, clave, filas, detalles)
 
 
-def ejecutar_lote(nav: Navegador, sel: dict, cfg) -> list[dict]:
+def ejecutar_lote(nav: Navegador, sel: dict, cfg, historial=None) -> list[dict]:
     """Ejecuta todas las consultas de la configuración; un error en una no detiene las demás,
     salvo un bloqueo del servidor, que detiene todo el lote."""
     salida: list[dict] = []
@@ -352,7 +445,8 @@ def ejecutar_lote(nav: Navegador, sel: dict, cfg) -> list[dict]:
     for i, (funcion, consulta, detalle) in enumerate(trabajos, 1):
         log.info("[%d/%d] %s", i, len(trabajos), consulta.etiqueta)
         try:
-            r = funcion(nav, sel, consulta, detalle)
+            r = (funcion(nav, sel, consulta, detalle, historial=historial) if funcion is consultar_por_rol
+                 else funcion(nav, sel, consulta, detalle))
             log.info("    %d resultado(s)", r["n_resultados"])
         except BloqueoServidor:
             raise
@@ -366,5 +460,9 @@ def ejecutar_lote(nav: Navegador, sel: dict, cfg) -> list[dict]:
                 abrir_consulta_unificada(nav, sel)  # vuelve a un estado conocido
             except Exception:  # noqa: BLE001
                 pass
+        # Identificadores de la app "Causas PJUD", para devolverle los resultados
+        r["competencia"] = consulta.competencia
+        r["app_id"] = getattr(consulta, "app_id", None)
+        r["cliente_id"] = getattr(consulta, "cliente_id", None)
         salida.append(r)
     return salida

@@ -77,6 +77,30 @@ Detalles de la planilla:
 `opciones` fija la pausa entre consultas (10 s por defecto, mínimo 5 s), y
 rige también cuando las causas se ingresan en la planilla.
 
+### Alternativa recomendada: app web «Causas PJUD»
+
+Las causas y los clientes también pueden gestionarse en la app web «Causas
+PJUD», construida en Lovable. Desde ella se pueden ingresar, editar,
+pausar y eliminar causas, y revisar los movimientos y las demandas nuevas
+detectadas, incluso desde el celular. Para vincular el script con la app:
+
+1. En la app, un administrador entra a **Conexión con el script** y genera
+   un token. El token se muestra una sola vez.
+2. En el computador del estudio, ejecute:
+   ```bash
+   python -m pjud conectar
+   ```
+   El comando pide la URL. Luego, en macOS, pide copiar el token en la app y
+   presionar Enter: lo lee del portapapeles (sin pegarlo en la Terminal) y
+   después vacía el portapapeles. En otros sistemas lo pide sin mostrarlo.
+   La conexión se guarda en `sesion/app.json`, con permisos 600.
+
+Desde entonces, `python -m pjud publica` lee las causas activas desde la app
+y, al terminar, le envía el estado de cada causa, los movimientos nuevos y
+las demandas detectadas por RUT. Los archivos de `salidas/` se siguen
+generando como respaldo local. Para usar la planilla local aunque exista la
+conexión, agregue `--local`.
+
 ## 3. Uso
 
 ### Causas públicas
@@ -123,7 +147,35 @@ En `salidas/` se generan estos archivos:
 Códigos de salida: `0` sin novedades · `3` hay novedades · `1` error de
 configuración · `2` sesión expirada · `4` bloqueo del servidor · `5` el
 portal no está entregando la Consulta Unificada (falla del PJUD; reintente
-más tarde).
+más tarde) · `6` no se pudo contactar la app «Causas PJUD» · `7` falló el correo de
+prueba.
+
+### Aviso por correo (uno por causa)
+
+Después de cada consulta, el script envía **un correo por cada causa** que
+tenga movimientos nuevos o un error. Cada movimiento aparece con su fecha,
+trámite, **descripción**, etapa, folio y foja, y **con el documento
+adjunto** (normalmente la resolución en PDF) cuando el portal lo ofrece.
+Solo se descargan los documentos de los movimientos nuevos, y se guardan
+también en `salidas/documentos/<causa>/`. Si el portal no está disponible,
+llega un único aviso general.
+
+```bash
+python -m pjud correo configurar   # proveedor, usuario y destinatarios; envía un correo de prueba
+python -m pjud correo prueba       # reenvía el correo de prueba
+python -m pjud correo siempre      # un correo diario aunque no haya novedades
+python -m pjud correo novedades    # (por defecto) solo con novedades o errores
+```
+
+En macOS, la opción más simple es **«App Mail de este Mac»**: el correo
+sale desde la cuenta ya configurada en Mail, sin contraseñas. La primera vez,
+macOS pide autorizar que el script controle Mail.
+
+Con SMTP, la contraseña se guarda en el **Llavero de macOS** y nunca en
+archivos del proyecto. En Gmail o Google Workspace se usa una *contraseña de aplicación*,
+que exige tener activada la verificación en dos pasos. En Microsoft 365, el
+administrador debe habilitar «SMTP autenticado» para el buzón. Los adjuntos
+de un correo suman como máximo 15 MB.
 
 ## 4. Ejecución programada
 

@@ -44,8 +44,9 @@ function detalle(rol){
   document.getElementById('contenidoModal').innerHTML =
    '<table><tr><td>ROL: '+rol+'</td><td>Estado Adm.: Sin archivar</td></tr><tr><td>Etapa: Notificación demanda</td><td>Ubicación: Digital</td></tr></table>' +
    '<table><thead><tr><th>Folio</th><th>Doc.</th><th>Etapa</th><th>Trámite</th><th>Desc. Trámite</th><th>Fec. Trámite</th><th>Foja</th></tr></thead><tbody>' +
-   '<tr><td>2</td><td><a href="docs/2.pdf">pdf</a></td><td>Notificación</td><td>Resolución</td><td>Ordena notificar</td><td>15/03/2025</td><td>2</td></tr>' +
-   '<tr><td>1</td><td><a href="docs/1.pdf">pdf</a></td><td>Ingreso</td><td>Escrito</td><td>Demanda</td><td>10/03/2025</td><td>1</td></tr></tbody></table>' +
+   (window.movExtra ? '<tr><td>3</td><td><a href="data:application/pdf;base64,JVBERi0xLjQgbnVldm8=" download="resolucion_3.pdf">pdf</a></td><td>Notificación</td><td>Resolución</td><td>Cita a audiencia</td><td>20/03/2025</td><td>3</td></tr>' : '') +
+   '<tr><td>2</td><td><a href="data:application/pdf;base64,JVBERi0xLjQgZG9z" download="resolucion_2.pdf">pdf</a></td><td>Notificación</td><td>Resolución</td><td>Ordena notificar</td><td>15/03/2025</td><td>2</td></tr>' +
+   '<tr><td>1</td><td><a href="data:application/pdf;base64,JVBERi0xLjQgdW5v" download="demanda_1.pdf">pdf</a></td><td>Ingreso</td><td>Escrito</td><td>Demanda</td><td>10/03/2025</td><td>1</td></tr></tbody></table>' +
    '<table><thead><tr><th>Participante</th><th>Rut</th><th>Persona</th><th>Nombre o Razón Social</th></tr></thead><tbody>' +
    '<tr><td>DTE.</td><td>76123456-0</td><td>Jurídica</td><td>ACME S.A.</td></tr></tbody></table>';
   setTimeout(()=>document.getElementById('modalDetalle').classList.add('show'), 300);

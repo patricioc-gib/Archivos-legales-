@@ -56,6 +56,14 @@ class Historial:
         self.db = sqlite3.connect(str(ruta))
         self.db.executescript(ESQUEMA)
 
+    def es_nuevo(self, consulta: str, mov: dict) -> bool:
+        """Sin registrar nada: ¿este movimiento sería informado como novedad?"""
+        if self.es_primera_vez(consulta):
+            return False  # línea base: no se informa ni se descarga
+        limpio = {k: v for k, v in mov.items() if not k.startswith("_")}
+        return self.db.execute("SELECT 1 FROM vistos WHERE consulta = ? AND tipo = 'movimiento' AND huella = ?",
+                               (consulta, _huella(limpio))).fetchone() is None
+
     def es_primera_vez(self, consulta: str) -> bool:
         return self.db.execute("SELECT 1 FROM vistos WHERE consulta = ? LIMIT 1", (consulta,)).fetchone() is None
 
@@ -79,10 +87,13 @@ class Historial:
                 ident = identidad_fila(fila)
                 if self._registrar(consulta, "causa", ident) and not linea_base:
                     novedades.append({"consulta": r["consulta"], "tipo": "Causa nueva", "datos": ident})
+                archivos = (fila.get("detalle") or {}).get("archivos") or {}
                 for mov in movimientos_de(fila):
                     if self._registrar(consulta, "movimiento", mov) and not linea_base:
-                        novedades.append({"consulta": r["consulta"], "tipo": "Movimiento nuevo",
-                                          "causa": ident, "datos": mov})
+                        nov = {"consulta": r["consulta"], "tipo": "Movimiento nuevo", "causa": ident, "datos": mov}
+                        if archivos.get(_huella(mov)):
+                            nov["archivo"] = archivos[_huella(mov)]
+                        novedades.append(nov)
         self.db.execute("INSERT INTO ejecuciones (fecha, consultas, novedades) VALUES (?, ?, ?)",
                         (datetime.now().isoformat(timespec="seconds"), len(resultados), len(novedades)))
         self.db.commit()

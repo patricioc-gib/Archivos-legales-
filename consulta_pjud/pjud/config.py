@@ -57,6 +57,7 @@ class ConsultaRol:
     tribunal: str | None = None
     alias: str | None = None
     tipo_busqueda: str | None = None  # Corte Suprema / Apelaciones: "Recurso ..." o "Expediente de 1ª Instancia"
+    app_id: str | None = None         # id de la causa en la app "Causas PJUD", si viene de ahí
 
     @property
     def clave(self) -> str:
@@ -78,6 +79,7 @@ class ConsultaJuridica:
     anio: int | None = None
     corte: str | None = None
     tribunal: str | None = None
+    cliente_id: str | None = None     # id del cliente en la app "Causas PJUD", si viene de ahí
 
     @property
     def etiqueta(self) -> str:
@@ -183,6 +185,7 @@ def configurar(datos: dict) -> ConfigCausas:
             tribunal=c.get("tribunal"),
             alias=c.get("alias"),
             tipo_busqueda=c.get("tipo_busqueda"),
+            app_id=c.get("app_id"),
         ))
 
     for i, c in enumerate(datos.get("por_persona_juridica") or [], 1):
@@ -196,6 +199,7 @@ def configurar(datos: dict) -> ConfigCausas:
             anio=_entero(c.get("anio"), donde, "anio", obligatorio=False),
             corte=c.get("corte"),
             tribunal=c.get("tribunal"),
+            cliente_id=c.get("cliente_id"),
         ))
 
     for i, c in enumerate(datos.get("por_nombre") or [], 1):
